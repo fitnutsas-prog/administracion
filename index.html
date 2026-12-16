@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14213d">
+<title>Administración FitNut</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="login" class="pantalla">
+  <form id="form-login" class="tarjeta login">
+    <p class="marca">FITNUT SAS · ADMINISTRACIÓN</p>
+    <h1>Ingresar</h1>
+    <label>Usuario<input id="usuario" autocomplete="username" required></label>
+    <label>Contraseña<input id="clave" type="password" autocomplete="current-password" required></label>
+    <button type="submit">Entrar</button>
+    <p id="login-error" class="error"></p>
+    <p class="fuente">Se entra con el usuario o con el mail. <a href="#" id="ir-pedir">Pedir acceso con otra cuenta</a></p>
+  </form>
+  <form id="form-pedir" class="tarjeta login oculto">
+    <p class="marca">FITNUT SAS · ADMINISTRACIÓN</p>
+    <h1>Pedir acceso</h1>
+    <label>Nombre<input id="p-nombre" required></label>
+    <label>Mail<input id="p-email" type="email" autocomplete="email" required></label>
+    <label>Contraseña<input id="p-clave" type="password" minlength="8" autocomplete="new-password" required></label>
+    <button type="submit">Pedir acceso</button>
+    <p id="pedir-msg" class="error"></p>
+    <p class="fuente"><a href="#" id="ir-login">Volver a ingresar</a></p>
+  </form>
+</div>
+
+<div id="app" class="pantalla oculto">
+  <header>
+    <div>
+      <p class="marca">FITNUT SAS · ADMINISTRACIÓN</p>
+      <h1 id="titulo">Inicio</h1>
+    </div>
+    <div class="usuario"><span id="quien"></span><button id="cambiar-clave" class="sec">Cambiar contraseña</button><button id="salir" class="sec">Salir</button></div>
+  </header>
+  <nav id="menu"></nav>
+  <main id="contenido"></main>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
