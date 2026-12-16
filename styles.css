@@ -58,3 +58,7 @@ table.tabla{width:100%;border-collapse:collapse;font-size:14px}
 .kpi-n{font-size:22px;font-weight:700;color:var(--marca)}
 .kpi-t{font-size:12px;color:var(--suave)}
 details.tarjeta summary{cursor:pointer;font-weight:600}
+/* Scripts mostrados tal cual dentro de la app */
+.script-barra{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0}
+.script-marco{width:100%;height:calc(100vh - 190px);min-height:520px;border:1px solid var(--borde);border-radius:10px;background:#fff;display:block;margin-bottom:16px}
+#app.ancho main{max-width:none}

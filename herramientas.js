@@ -140,3 +140,16 @@ async function datosMati(c, h) {
     el('details', { class: 'tarjeta' }, el('summary', {}, 'Marcados como incobrables (' + marcados.length + ')'), tabla(cols, marcados)),
     pieOriginal(h));
 }
+
+// ───────── Cada script tal cual, adentro de la app ─────────
+// Muestra la página del script (sus colores, sus botones de guardar) dentro de la app.
+// Si el navegador no la deja cargar, queda el botón para abrirla en otra pestaña.
+function verScript(c, h, abajo) {
+  if (!h?.url) return c.append(el('p', { class: 'error' }, 'Esta herramienta no tiene link cargado.'));
+  const marco = el('iframe', { class: 'script-marco', src: h.url, title: h.nombre, allow: 'clipboard-write' });
+  c.append(el('div', { class: 'script-barra' },
+    el('span', { class: 'fuente' }, 'Si no carga, abrí la herramienta en otra pestaña.'),
+    el('a', { href: h.url, target: '_blank', rel: 'noopener' }, el('button', { class: 'sec' }, 'Abrir en otra pestaña'))),
+    marco);
+  if (!abajo) document.getElementById('app')?.classList.add('ancho');
+}

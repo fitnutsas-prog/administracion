@@ -87,7 +87,8 @@ async function iniciar() {
 }
 
 // ───────── menú ─────────
-const MODULOS = { calendario: verCalendario, mensajes: verMensajes, mati: verMati, pedidos: verPedidos, cobranzas: verCobranzas };
+// Cada herramienta de Apps Script se muestra tal cual (con sus colores y sus botones), dentro de la app.
+const MODULOS = { calendario: verCalendario, mensajes: verMensajes, mati: verMati, pedidos: verScript, cobranzas: verScript, precios: verScript };
 function armarMenu() {
   const items = [{ id: 'inicio', nombre: 'Inicio' }, ...herramientas];
   if (esJefa()) items.push({ id: 'usuarios', nombre: 'Usuarios' });
@@ -100,6 +101,7 @@ function mostrar(id) {
   const h = herramientas.find(x => x.id === id);
   $('titulo').textContent = h ? h.nombre : ({ clave: 'Cambiar contraseña', usuarios: 'Usuarios y autorizaciones' }[id] || 'Inicio');
   const c = $('contenido'); c.replaceChildren();
+  document.getElementById('app')?.classList.remove('ancho');
   if (id === 'inicio') return verInicio(c);
   if (id === 'clave') return verClave(c);
   if (id === 'usuarios' && esJefa()) return verUsuarios(c);
@@ -207,9 +209,9 @@ async function verMensajes(c, h) {
     sb.from('msg_envios').select('*').eq('fecha', hoy)
   ]);
   const enviados = new Set((e.data || []).map(x => x.mensaje_id));
-  c.append(el('div', { class: 'tarjeta' },
-    el('p', { class: 'fuente' }, 'Los mensajes con la deuda del día se siguen armando en la herramienta original. Acá van los textos fijos e indicaciones' + (esJefa() ? ', que solo vos podés cambiar.' : ', que solo la jefa de administración puede cambiar.')),
-    botonAbrir(h)));
+  verScript(c, h, true);
+  const fijos = el('details', { class: 'tarjeta' }, el('summary', {}, 'Textos fijos e indicaciones' + (esJefa() ? ' (solo vos los podés cambiar)' : '')));
+  c.append(fijos);
 
   (m.data || []).forEach(x => {
     const tarjeta = el('div', { class: 'tarjeta' },
@@ -221,9 +223,9 @@ async function verMensajes(c, h) {
           el('button', { onclick: async () => { await sb.from('msg_envios').insert({ mensaje_id: x.id, fecha: hoy }); mostrar('mensajes'); } }, 'Marcar enviado'),
         esJefa() ? el('button', { class: 'sec', onclick: () => editarMensaje(x) }, 'Editar') : null,
         esJefa() ? el('button', { class: 'sec', onclick: async () => { if (confirm('¿Eliminar este mensaje?')) { await sb.from('msg_mensajes').delete().eq('id', x.id); mostrar('mensajes'); } } }, 'Eliminar') : null));
-    c.append(tarjeta);
+    fijos.append(tarjeta);
   });
-  if (esJefa()) c.append(el('button', { onclick: () => editarMensaje({}) }, 'Agregar mensaje'));
+  if (esJefa()) fijos.append(el('button', { onclick: () => editarMensaje({}) }, 'Agregar mensaje'));
 }
 function editarMensaje(x) {
   const c = $('contenido');
@@ -245,9 +247,6 @@ function editarMensaje(x) {
 // ───────── Reunión con Matías ─────────
 async function verMati(c, h) {
   const { data } = await sb.from('mati_notas').select('*').order('estado').order('fecha', { ascending: false });
-  const clientesMati = el('div');
-  c.append(clientesMati);
-  datosMati(clientesMati, h);
   const cli = el('input', { placeholder: 'Cliente (opcional)' });
   const tema = el('input', { placeholder: 'Tema para la reunión' });
   c.append(el('div', { class: 'tarjeta' }, el('h2', { style: 'margin-top:0' }, 'Temas para la reunión'),
@@ -257,6 +256,7 @@ async function verMati(c, h) {
       el('input', { type: 'checkbox', checked: n.estado === 'cerrado', onchange: async e => { await sb.from('mati_notas').update({ estado: e.target.checked ? 'cerrado' : 'abierto' }).eq('id', n.id); mostrar('mati'); } }),
       el('span', { class: 'txt' }, (n.cliente ? n.cliente + ': ' : '') + n.tema),
       el('span', { class: 'fuente' }, n.fecha.split('-').reverse().join('/'))))));
+  verScript(c, h, true);
 }
 
 iniciar();
