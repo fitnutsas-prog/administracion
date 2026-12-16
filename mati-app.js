@@ -35,7 +35,7 @@ async function todo(tabla){
 function cargarScript(src){ return new Promise((ok, mal) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => mal(new Error('No pude cargar ' + src)); document.head.appendChild(s); }); }
 async function conCOB(){
   if (!window.XLSX) await cargarScript('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');
-  if (!window.COB) await cargarScript('cob-datos.js?v=28');
+  if (!window.COB) await cargarScript('cob-datos.js?v=29');
   return window.COB;
 }
 const coord = r => { const lat = parseFloat(r && r.lat), lon = parseFloat(r && r.lon); return isFinite(lat) && isFinite(lon) && lat && lon ? { lat, lon } : null; };
@@ -264,6 +264,24 @@ const CSS = `
 #mt table{width:100%;border-collapse:collapse;font-size:13px}#mt th,#mt td{padding:6px 8px;border-bottom:1px solid #eef0f5;text-align:left;vertical-align:top}#mt th{font-size:11px;text-transform:uppercase;color:var(--suave);letter-spacing:.04em}#mt td.n,#mt th.n{text-align:right;white-space:nowrap}
 #mt .bar{display:grid;grid-template-columns:150px 1fr 90px;gap:8px;align-items:center;font-size:13px;margin:4px 0}#mt .bar i{display:block;height:12px;border-radius:6px}#mt .bar span:last-child{text-align:right;color:var(--suave)}
 #mt .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}#mt .kpis div{background:#fff;border:1px solid var(--borde);border-radius:10px;padding:10px 12px;font-size:12px;color:var(--suave)}#mt .kpis b{display:block;font-size:18px;color:var(--texto)}#mt .kpis small{display:block;margin-top:2px}
+.pantalla:has(#mt){max-width:1280px}
+#mt .mt-tab{border:1px solid var(--borde);border-radius:10px;overflow:hidden;background:#fff}
+#mt .mt-row{display:grid;grid-template-columns:28px minmax(0,1fr) 110px 110px 330px;gap:6px 14px;align-items:start;padding:11px 14px;border-top:1px solid var(--borde)}
+#mt .mt-row:first-child{border-top:0}#mt .mt-row:hover{background:#fafbfe}
+#mt .mt-row.head{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--suave);background:#f6f7fb;padding-block:9px;align-items:center}
+#mt .mt-row.head .num{text-align:right}
+#mt .rk{color:var(--suave);font-size:13px;padding-top:2px}
+#mt .cli{min-width:0;display:grid;gap:4px}#mt .nm{font-weight:700;font-size:15px}
+#mt .ln{font-size:13px;line-height:1.4}#mt .ln b{color:var(--suave);font-weight:600}
+#mt .num{text-align:right;font-variant-numeric:tabular-nums;font-size:14px;font-weight:600;padding-top:2px}#mt .num .lbl{display:none}
+#mt .gest{display:grid;grid-template-columns:1fr 140px;gap:6px}#mt .gest .full{grid-column:1/-1}
+#mt .gest select,#mt .gest input,#mt .gest textarea{width:100%;font:inherit;font-size:13px}
+#mt .mt-row[data-r="compromiso"] select{background:#e8eefc;color:var(--azul);border-color:var(--azul)}
+#mt .mt-row[data-r="cobro"] select,#mt .mt-row[data-r="parcial"] select{background:#e7f4ec;color:var(--acento);border-color:var(--acento)}
+#mt .mt-row[data-r="boleta"] select{background:#fff4e0;color:var(--naranja);border-color:var(--naranja)}
+#mt .mt-row[data-r="nopaga"] select{background:#fdecea;color:var(--rojo);border-color:var(--rojo)}
+#mt .mt-row[data-r="cerro"],#mt .mt-row[data-r="cancelo"]{opacity:.7}
+@media (max-width:900px){#mt .mt-row{grid-template-columns:24px minmax(0,1fr) auto}#mt .mt-row.head{display:none}#mt .mt-row .cli,#mt .mt-row .gest{grid-column:2/4}#mt .mt-row .num{grid-column:2/4;text-align:left;font-size:13px}#mt .num .lbl{display:inline;color:var(--suave);font-weight:400;margin-right:6px}}
 #mt .mt-toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--texto);color:#fff;padding:8px 14px;border-radius:8px;font-size:14px;z-index:50}
 @media (max-width:600px){#mt .mt-form{grid-template-columns:1fr}#mt .bar{grid-template-columns:110px 1fr 70px}}
 `;
@@ -303,35 +321,39 @@ function deudaHTML(x){ return x.sin ? '<div class="mt-r"><span class="g">Sin deu
 function dijoHTML(x){
   return x.dijo && x.dijo.length ? `<div class="mt-box"><b>Lo que dijo el vendedor</b>${x.dijo.map(d => (d.f ? fdia(d.f) + ': ' : '') + esc(d.t)).join('<br>')}</div>` : '<div class="mt-box fuente">El vendedor no dejó comentarios.</div>';
 }
-function tarjetaCobrar(x){
-  const m = x.m, ev = x.ev, ed = true;
-  const ultimo = (m.hist || []).slice(-1)[0];
-  return `<article class="tarjeta mt-c ${x.sin ? 'sin' : ''}" data-card="${esc(x.k)}"><h3>${esc(x.n)}</h3>
-    <div class="chips"><span class="chip">${esc(x.tipo || 'Mati')}</span><span>Vendedor: ${esc(x.vend || '—')}</span>${x.desde ? '<span>pasó el ' + fdia(x.desde) + '</span>' : ''}${ev ? `<span class="chip ${ev.c}">${ev.t}</span>` : ''}${x.seguir ? '<span class="chip azul">Sigue con Mati</span>' : ''}</div>
-    ${deudaHTML(x)}
-    <div class="mt-box por"><b>Por qué se lo pasaron a Mati</b>${x.por.map(esc).join('<br>')}</div>
-    ${dijoHTML(x)}
-    ${x.comViejo ? `<div class="mt-box"><b>Comentario anterior de Mati${x.comTs ? ' · ' + fdia(x.comTs) : ''}</b>${esc(x.comViejo)}</div>` : ''}
-    <div class="mt-form">
-      <label>Qué pasó<select data-f="res" ${ed ? '' : 'disabled'}>${RES.map(([k, l]) => `<option value="${k}" ${k === (m.res || '') ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-      <label>Fecha de pago<input type="date" data-f="fecha" value="${esc(m.fecha || '')}"></label>
-      ${['cobro', 'parcial'].includes(m.res) ? `<label>Cuánto cobró<input type="text" inputmode="numeric" data-f="monto" value="${esc(m.monto || '')}" placeholder="$"></label>` : ''}
-      ${m.res === 'boleta' ? `<label class="full">Qué boletas hay que buscar<input type="text" data-f="boleta" value="${esc(m.boleta || '')}" placeholder="Ej.: factura de octubre, remito firmado"></label>` : ''}
-      <label class="full">Comentario (si querés)<textarea data-f="nota" placeholder="Qué pasó en la visita">${esc(m.nota || '')}</textarea></label>
-    </div>
-    <div class="mt-gr"><span class="mt-ok">${ultimo ? 'Guardado ' + fhora(ultimo.ts) + (ultimo.por ? ' por ' + esc(ultimo.por) : '') : ''}</span></div>
-    <div class="mt-gr">${x.dir || x.p ? `<a class="fuente" href="${mapa(x)}" target="_blank" rel="noopener">📍 ${esc(x.dir || 'Ver en el mapa')}</a>` : ''}</div>
-    ${esJefa() ? `<div class="mt-gr"><button class="mini" data-dec="incob" data-k="${esc(x.k)}">Confirmado incobrable</button><button class="sec mini" data-dec="mati" data-k="${esc(x.k)}">Seguir</button>${x.tipo === 'De incobrables' ? `<button class="sec mini" data-dec="" data-k="${esc(x.k)}">Volver a sugeridos</button>` : ''}</div>` : ''}
-  </article>`;
+const ROWH = (c3, c5) => `<div class="mt-row head"><div>#</div><div>Cliente</div><div class="num">Vencido</div><div class="num">Total</div><div>${c5}</div></div>`;
+function dijoTxt(x){ return x.dijo && x.dijo.length ? x.dijo.map(d => (d.f ? fdia(d.f) + ': ' : '') + esc(d.t)).join(' · ') : ''; }
+function filaCobrar(x, i){
+  const m = x.m, ev = x.ev, ultimo = (m.hist || []).slice(-1)[0];
+  return `<div class="mt-row" data-card="${esc(x.k)}" data-r="${esc(x.sin ? 'cancelo' : m.res || '')}">
+    <div class="rk">${i + 1}</div>
+    <div class="cli"><div class="nm">${esc(x.n)}</div>
+      <div class="chips"><span class="chip">${esc(x.tipo || 'Mati')}</span><span>${esc(x.vend || '—')}</span>${x.sin ? '' : '<span>' + x.dd + ' días · ' + (x.nc || 0) + ' comp.</span>'}${x.desde ? '<span>pasó el ' + fdia(x.desde) + '</span>' : ''}${ev ? `<span class="chip ${ev.c}">${ev.t}</span>` : ''}${x.seguir ? '<span class="chip azul">Sigue con Mati</span>' : ''}${x.sin ? '<span class="chip ok">Canceló: sin deuda</span>' : ''}</div>
+      <div class="ln"><b>Por qué a Mati:</b> ${x.por.map(esc).join(' · ')}</div>
+      <div class="ln"><b>Vendedor:</b> ${dijoTxt(x) || '<span class="fuente">no dejó comentarios</span>'}</div>
+      ${x.comViejo ? `<div class="ln"><b>Mati antes${x.comTs ? ' (' + fdia(x.comTs) + ')' : ''}:</b> ${esc(x.comViejo)}</div>` : ''}
+      <div class="ln fuente">${x.dir || x.p ? `📍 <a href="${mapa(x)}" target="_blank" rel="noopener">${esc(x.dir || 'mapa')}</a>` : 'sin dirección'}</div></div>
+    <div class="num ${x.sv > 0 ? 'v' : ''}"><span class="lbl">Vencido</span>${pesos(x.sv)}</div>
+    <div class="num"><span class="lbl">Total</span>${pesos(x.st)}</div>
+    <div class="gest">
+      <select data-f="res" aria-label="Qué pasó">${RES.map(([k, l]) => `<option value="${k}" ${k === (m.res || '') ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <input type="date" data-f="fecha" aria-label="Fecha de pago" title="Fecha de pago" value="${esc(m.fecha || '')}">
+      ${['cobro', 'parcial'].includes(m.res) ? `<input class="full" type="text" inputmode="numeric" data-f="monto" value="${esc(m.monto || '')}" placeholder="$ cobrado">` : ''}
+      ${m.res === 'boleta' ? `<input class="full" type="text" data-f="boleta" value="${esc(m.boleta || '')}" placeholder="Qué boletas hay que buscar">` : ''}
+      <input class="full" type="text" data-f="nota" value="${esc(m.nota || '')}" placeholder="Comentario (si querés)">
+      <div class="full mt-gr"><span class="mt-ok">${ultimo ? 'Guardado ' + fhora(ultimo.ts) + (ultimo.por ? ' · ' + esc(ultimo.por) : '') : ''}</span></div>
+      ${esJefa() ? `<div class="full mt-gr"><button class="mini" data-dec="incob" data-k="${esc(x.k)}">Confirmado incobrable</button><button class="sec mini" data-dec="mati" data-k="${esc(x.k)}">Seguir</button>${x.tipo === 'De incobrables' ? `<button class="sec mini" data-dec="" data-k="${esc(x.k)}">Volver a sugeridos</button>` : ''}</div>` : ''}
+    </div></div>`;
 }
-function tarjetaInc(x, conf){
-  const botones = !esJefa() ? '' : conf ? `<span class="g">✔ Confirmado incobrable${x.dts ? ' el ' + fdia(x.dts) : ''}</span><button class="sec mini" data-dec="" data-k="${esc(x.k)}">Volver</button>`
+function filaInc(x, i, conf){
+  const botones = !esJefa() ? '' : conf ? `<span class="g">✔ Confirmado${x.dts ? ' el ' + fdia(x.dts) : ''}</span><button class="sec mini" data-dec="" data-k="${esc(x.k)}">Volver</button>`
     : `<button class="mini" data-dec="incob" data-k="${esc(x.k)}">Confirmado incobrable</button><button class="sec mini" data-dec="mati" data-k="${esc(x.k)}">Seguir con Mati</button>`;
-  return `<article class="tarjeta mt-c ${conf ? 'ok' : ''}"><h3>${esc(x.n)}</h3><div class="chips"><span>Cód. ${esc(x.cod)}</span><span>Vendedor: ${esc(x.vend || '—')}</span>${x.origen === 'cob' ? '<span class="chip">Propuesto en Cobranzas</span>' : ''}</div>
-    ${deudaHTML(x)}<div class="mt-box por"><b>Por qué es incobrable</b>${x.por.map(esc).join('<br>')}</div>${dijoHTML(x)}
-    <div class="mt-gr">${botones}</div></article>`;
+  return `<div class="mt-row" data-r="${conf ? 'cerro' : ''}"><div class="rk">${i + 1}</div>
+    <div class="cli"><div class="nm">${esc(x.n)}</div><div class="chips"><span>Cód. ${esc(x.cod)}</span><span>${esc(x.vend || '—')}</span><span>${x.dd} días</span>${x.origen === 'cob' ? '<span class="chip">Propuesto en Cobranzas</span>' : ''}${x.sin ? '<span class="chip ok">Sin deuda</span>' : ''}</div>
+      <div class="ln"><b>Por qué:</b> ${x.por.map(esc).join(' · ')}</div><div class="ln"><b>Vendedor:</b> ${dijoTxt(x) || '<span class="fuente">no dejó comentarios</span>'}</div></div>
+    <div class="num ${x.sv > 0 ? 'v' : ''}"><span class="lbl">Vencido</span>${pesos(x.sv)}</div><div class="num"><span class="lbl">Total</span>${pesos(x.st)}</div>
+    <div class="gest"><div class="full mt-gr">${botones}</div></div></div>`;
 }
-
 function barras(items, max){ max = max || Math.max(1, ...items.map(i => i.v)); return items.map(i => `<div class="bar"><span>${esc(i.t)}</span><span><i style="width:${Math.max(2, i.v / max * 100)}%;background:${i.c || 'var(--marca)'}"></i></span><span>${esc(i.l != null ? i.l : i.v)}</span></div>`).join(''); }
 function linea(h){
   if (h.length < 2) return '<p class="fuente">El avance se arma solo con cada Excel nuevo de deuda: desde hoy queda guardada la cartera de Mati en cada corte, así el gráfico va creciendo.</p>';
@@ -388,15 +410,15 @@ function analisisHTML(){
 function compromisosHTML(){
   const l = D.lista.filter(x => x.ev).sort((a, b) => a.m.fecha < b.m.fecha ? -1 : 1);
   const hoyS = hoy(), venc = l.filter(x => x.m.fecha <= hoyS || x.ev.k === 'pago'), prox = l.filter(x => !venc.includes(x));
-  const fila = x => `<article class="tarjeta mt-c" data-card="${esc(x.k)}"><h3>${esc(x.n)}</h3>
-    <div class="chips"><span>Vendedor: ${esc(x.vend || '—')}</span><span>Se comprometió a pagar el <b>${fdia(x.m.fecha)}</b>${x.m.fComp ? ' (lo anotó el ' + fdia(x.m.fComp) + ')' : ''}</span><span class="chip ${x.ev.c}">${x.ev.t}</span></div>
-    <div class="mt-r"><span>Debía ese día <b>${Number(x.m.vComp) > 0 || Number(x.m.sComp) > 0 ? pesos(Number(x.m.vComp) > 0 ? x.m.vComp : x.m.sComp) : 'no se anotó'}</b></span><span>Debe hoy <b class="v">${pesos(Number(x.m.vComp) > 0 ? x.sv : x.st)}</b></span></div>
-    ${x.m.nota ? `<div class="mt-box"><b>Lo que anotó Mati</b>${esc(x.m.nota)}</div>` : ''}
-    <div class="mt-form"><label class="full">Qué pasó (respuesta en la reunión)<textarea data-f="que" placeholder="Ej.: pagó con transferencia, pidió una semana más…">${esc(x.m.que || '')}</textarea></label></div>
-    <div class="mt-gr"><span class="mt-ok">${x.m.queTs ? 'Guardado ' + fhora(x.m.queTs) : ''}</span></div></article>`;
+  const fila = (x, i) => `<div class="mt-row" data-card="${esc(x.k)}"><div class="rk">${i + 1}</div>
+    <div class="cli"><div class="nm">${esc(x.n)}</div><div class="chips"><span>${esc(x.vend || '—')}</span><span>Pagaba el <b>${fdia(x.m.fecha)}</b>${x.m.fComp ? ' (anotado el ' + fdia(x.m.fComp) + ')' : ''}</span><span class="chip ${x.ev.c}">${x.ev.t}</span></div>
+      <div class="ln"><b>Debía ese día:</b> ${Number(x.m.vComp) > 0 || Number(x.m.sComp) > 0 ? pesos(Number(x.m.vComp) > 0 ? x.m.vComp : x.m.sComp) : 'no se anotó'}</div>
+      ${x.m.nota ? `<div class="ln"><b>Mati:</b> ${esc(x.m.nota)}</div>` : ''}</div>
+    <div class="num ${x.sv > 0 ? 'v' : ''}"><span class="lbl">Vencido</span>${pesos(x.sv)}</div><div class="num"><span class="lbl">Total</span>${pesos(x.st)}</div>
+    <div class="gest"><textarea class="full" data-f="que" placeholder="Qué pasó (respuesta en la reunión)">${esc(x.m.que || '')}</textarea><div class="full mt-gr"><span class="mt-ok">${x.m.queTs ? 'Guardado ' + fhora(x.m.queTs) : ''}</span></div></div></div>`;
   return `<p class="fuente" style="margin-top:0">Los clientes con fecha de pago. Para la reunión, arriba están los que ya vencieron: la app compara lo que debía cuando se comprometió con lo que debe hoy, y vos anotás qué pasó.</p>
-    <h2>Para preguntar en la reunión<span class="n">${venc.length}</span></h2><div class="mt-list">${venc.map(fila).join('') || '<div class="tarjeta fuente">Ningún compromiso venció todavía.</div>'}</div>
-    <h2>Próximos<span class="n">${prox.length}</span></h2><div class="mt-list">${prox.map(fila).join('') || '<div class="tarjeta fuente">No hay compromisos por vencer.</div>'}</div>`;
+    <h2>Para preguntar en la reunión<span class="n">${venc.length}</span></h2>${venc.length ? '<div class="mt-tab">' + ROWH(0, 'Qué pasó') + venc.map(fila).join('') + '</div>' : '<div class="tarjeta fuente">Ningún compromiso venció todavía.</div>'}
+    <h2>Próximos<span class="n">${prox.length}</span></h2>${prox.length ? '<div class="mt-tab">' + ROWH(0, 'Qué pasó') + prox.map(fila).join('') + '</div>' : '<div class="tarjeta fuente">No hay compromisos por vencer.</div>'}`;
 }
 function boletasHTML(){
   const l = boletas(), pend = l.filter(x => !x.m.bolOk), listas = l.filter(x => x.m.bolOk);
@@ -437,7 +459,7 @@ function render(){
       <div class="mt-bar"><input id="mtQ" type="search" placeholder="Buscar cliente o vendedor" value="${esc(q)}">
       <span class="mt-seg">${[['pend', 'Pendientes'], ['sin', 'Sin gestión'], ['res', 'Resueltos'], ['todos', 'Todos']].map(([k, t]) => `<button data-filtro="${k}" class="${filtro === k ? 'on' : ''}">${t}</button>`).join('')}</span>
       <select id="mtO"><option value="v" ${orden === 'v' ? 'selected' : ''}>Mayor vencido</option><option value="a" ${orden === 'a' ? 'selected' : ''}>Más antigua</option><option value="f" ${orden === 'f' ? 'selected' : ''}>Fecha de pago</option><option value="n" ${orden === 'n' ? 'selected' : ''}>Nombre</option></select></div>
-      <div class="mt-list">${l.map(tarjetaCobrar).join('') || '<div class="tarjeta fuente">No hay clientes para mostrar.</div>'}</div>`;
+      ${l.length ? '<div class="mt-tab">' + ROWH(0, 'Gestión de Mati') + l.map(filaCobrar).join('') + '</div>' : '<div class="tarjeta fuente">No hay clientes para mostrar.</div>'}`;
   } else if (tab === 'comp') h += compromisosHTML();
   else if (tab === 'bol') h += boletasHTML();
   else if (tab === 'ruta') h += rutaHTML();
@@ -445,10 +467,10 @@ function render(){
   else if (tab === 'sug') {
     h += `<p class="fuente" style="margin-top:0">Los que se sugiere pasar a incobrables: la lista del script y los que propusiste desde Cobranzas con el motivo del vendedor.</p>
       <div class="mt-tot"><div>Clientes<b>${sug.length}</b></div><div>Saldo total<b class="v">${pesos(sug.reduce((s, x) => s + x.st, 0))}</b></div></div>
-      <div class="mt-list">${sug.sort((a, b) => b.dd - a.dd).map(x => tarjetaInc(x, false)).join('') || '<div class="tarjeta fuente">No quedan clientes sugeridos.</div>'}</div>`;
+      ${sug.length ? '<div class="mt-tab">' + ROWH(0, 'Decisión') + sug.sort((a, b) => b.dd - a.dd).map((x, i) => filaInc(x, i, false)).join('') + '</div>' : '<div class="tarjeta fuente">No quedan clientes sugeridos.</div>'}`;
   } else if (tab === 'inc') {
     h += `<div class="mt-tot"><div>Confirmados<b>${conf.length}</b></div><div>Saldo total<b class="v">${pesos(conf.reduce((s, x) => s + x.st, 0))}</b></div></div>
-      <div class="mt-list">${conf.sort((a, b) => String(b.dts).localeCompare(String(a.dts))).map(x => tarjetaInc(x, true)).join('') || '<div class="tarjeta fuente">Todavía no confirmaste ningún incobrable.</div>'}</div>`;
+      ${conf.length ? '<div class="mt-tab">' + ROWH(0, 'Decisión') + conf.sort((a, b) => String(b.dts).localeCompare(String(a.dts))).map((x, i) => filaInc(x, i, true)).join('') + '</div>' : '<div class="tarjeta fuente">Todavía no confirmaste ningún incobrable.</div>'}`;
   } else {
     h += `<div class="tarjeta"><h2 style="margin-top:0">Temas para la reunión</h2><div class="form-linea"><input id="mtCli" placeholder="Cliente (opcional)"><input id="mtTema" placeholder="Tema para la reunión"><button data-tema="1">Agregar</button></div>
       ${D.notas.map(n => `<div class="fila ${n.estado === 'cerrado' ? 'hecha' : ''}"><input type="checkbox" data-nota="${n.id}" ${n.estado === 'cerrado' ? 'checked' : ''}><span class="txt">${esc((n.cliente ? n.cliente + ': ' : '') + n.tema)}</span><span class="fuente">${esc(String(n.fecha || '').split('-').reverse().join('/'))}</span></div>`).join('') || '<p class="fuente">Todavía no hay temas.</p>'}</div>`;
