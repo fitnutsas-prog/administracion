@@ -119,3 +119,24 @@ async function verCobranzas(c, h) {
     el('div', { class: 'form-linea' }, selV, selE, busc), cuerpo, pieOriginal(h));
   dibujar();
 }
+
+// ───────── Clientes de Mati (sale del Portal Rutas) ─────────
+async function datosMati(c, h) {
+  cargando(c, 'Cargando clientes de Mati…');
+  let d;
+  try { d = await datosScript(h); if (d.error) throw new Error(d.error); } catch (e) { return errorDatos(c, h, e); }
+  const lista = d.lista || [], incob = d.incob || [];
+  const sugeridos = incob.filter(x => !x.dec), marcados = incob.filter(x => x.dec);
+  const sum = (arr, k) => arr.reduce((t, x) => t + (Number(x[k]) || 0), 0);
+  const cols = [{ t: 'Cliente', k: 'n' }, { t: 'Vendedor', k: 'vend' }, { t: 'Vencido', f: x => pesos(x.sv), num: 1 },
+    { t: 'Saldo', f: x => pesos(x.st), num: 1 }, { t: 'Días', k: 'dd', num: 1 }, { t: 'Comentario', f: x => [x.nota, x.com].filter(Boolean).join(' · ') }];
+  c.replaceChildren(
+    el('div', { class: 'tarjeta' }, el('h2', { style: 'margin-top:0' }, 'Clientes de Mati'),
+      el('div', { class: 'kpis' }, kpi('A cobrar', lista.length), kpi('Vencido a cobrar', pesos(sum(lista, 'sv'))),
+        kpi('Sugeridos incobrables', sugeridos.length), kpi('Marcados incobrables', marcados.length)),
+      el('p', { class: 'fuente' }, 'Datos del ' + fechaAR(d.fecha) + '. Los comentarios se cargan en la herramienta original.'),
+      tabla([...cols, { t: 'Dirección', f: x => x.dir || '' }], [...lista].sort((a, b) => b.sv - a.sv))),
+    el('details', { class: 'tarjeta' }, el('summary', {}, 'Sugeridos como incobrables (' + sugeridos.length + ')'), tabla(cols, sugeridos)),
+    el('details', { class: 'tarjeta' }, el('summary', {}, 'Marcados como incobrables (' + marcados.length + ')'), tabla(cols, marcados)),
+    pieOriginal(h));
+}

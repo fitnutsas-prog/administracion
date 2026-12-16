@@ -245,9 +245,9 @@ function editarMensaje(x) {
 // ───────── Reunión con Matías ─────────
 async function verMati(c, h) {
   const { data } = await sb.from('mati_notas').select('*').order('estado').order('fecha', { ascending: false });
-  c.append(el('div', { class: 'tarjeta' },
-    el('p', {}, 'Clientes de Mati (a cobrar, sugeridos e incobrables) sigue en la herramienta original.'),
-    botonAbrir(h)));
+  const clientesMati = el('div');
+  c.append(clientesMati);
+  datosMati(clientesMati, h);
   const cli = el('input', { placeholder: 'Cliente (opcional)' });
   const tema = el('input', { placeholder: 'Tema para la reunión' });
   c.append(el('div', { class: 'tarjeta' }, el('h2', { style: 'margin-top:0' }, 'Temas para la reunión'),
