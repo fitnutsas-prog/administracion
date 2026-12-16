@@ -1,0 +1,279 @@
+// Cobranzas por Vendedor: lo que hacía el Apps Script (leer y guardar en su planilla) ahora contra la base de la app.
+(function(){
+const cfgA = window.APP_CONFIG;
+const sb = supabase.createClient(cfgA.SUPABASE_URL, cfgA.SUPABASE_ANON_KEY);
+window.cobSb = sb;
+const TZ = 'America/Argentina/Cordoba';
+const hoy = () => new Date().toLocaleDateString('en-CA', { timeZone: TZ });
+const ahoraTxt = () => new Date().toLocaleString('es-AR', { timeZone: TZ, day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit', hour12:false }).replace(',', '');
+const nowIso = () => new Date().toISOString();
+const numONull = x => x === '' || x == null || isNaN(Number(x)) ? null : Number(x);
+const fmt_ = n => '$ ' + Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+const iso_ = ddmmyyyy => { const p = String(ddmmyyyy).split('/'); return p.length === 3 ? p[2] + '-' + p[1] + '-' + p[0] : ''; };
+let QUIEN = '';
+
+function chk(res){ if (res.error) throw new Error(res.error.message); return res.data; }
+async function todo(tabla, cols, filtro){
+  const out = []; const N = 1000;
+  for (let i = 0; ; i += N) {
+    let q = sb.from(tabla).select(cols || '*').range(i, i + N - 1);
+    if (filtro) q = filtro(q);
+    const d = chk(await q); out.push(...d); if (d.length < N) break;
+  }
+  return out;
+}
+async function enLotes(tabla, filas, upsert){
+  for (let i = 0; i < filas.length; i += 500) {
+    const lote = filas.slice(i, i + 500);
+    chk(upsert ? await sb.from(tabla).upsert(lote) : await sb.from(tabla).insert(lote));
+  }
+}
+async function cfg(){ const o = {}; (await todo('cob_config')).forEach(x => o[x.clave] = x.valor); return o; }
+async function setCfg(clave, valor){ chk(await sb.from('cob_config').upsert({ clave, valor: String(valor) })); }
+async function vendedores(){
+  return (await todo('cob_vend')).sort((a, b) => (a.orden||99) - (b.orden||99))
+    .map(v => ({ k: v.k, n: v.n, c: v.c, cod: v.cod, cent: v.cent }));
+}
+async function log(que){ try { await sb.from('cob_log').insert({ quien: QUIEN, que }); } catch(e){} }
+async function clienteDe(id){ const d = chk(await sb.from('cob_deuda').select('r').eq('id', id).maybeSingle()); return d && d.r; }
+
+// ---------- Lectura (getData del script) ----------
+async function getData(){
+  const [deuda, gest, mati, resp, vend, c] = await Promise.all([
+    todo('cob_deuda'), todo('cob_gest'), todo('cob_mati'), todo('cob_resp'), vendedores(), cfg()]);
+  const desde = new Date(Date.now() - 14 * 864e5).toLocaleDateString('en-CA', { timeZone: TZ });
+  const canc = await todo('cob_canc', '*', q => q.gte('fecha', desde));
+  const G = {}; gest.forEach(x => G[x.id] = Object.assign({ estado:'', fecha:'', nota:'', incob:'', sComp:null, vComp:null, fComp:'', incumple:0 }, x.g));
+  const M = {}; mati.forEach(x => M[x.id] = { res: x.m.res || '', monto: x.m.monto || '', fecha: x.m.fecha || '', nota: x.m.nota || '' });
+  return {
+    user: { nombre: QUIEN, rol: 'admin' },
+    data: deuda.map(x => x.r), G, M,
+    R: resp.map(x => Object.assign({}, x.x, { _id: x.id })),
+    canc: canc.map(x => Object.assign({ fecha: x.fecha }, x.x)),
+    vend: vend.map(v => ({ k: v.k, n: v.n, c: v.c })),
+    fecha: c.FECHA_CORTE || '', importado: c.ULTIMA_IMPORTACION || '', archivo: c.ULTIMO_ARCHIVO || '',
+    incDays: Number(c.DIAS_INCOBRABLE) || 365, riskDays: Number(c.DIAS_RIESGO) || 180,
+    viejaDays: Number(c.DIAS_VIEJA) || 90, nuevaDays: Number(c.DIAS_NUEVA) || 7,
+    ia: false, version: c.VERSION || '0', hoy: hoy()
+  };
+}
+async function getVersion(){ const d = chk(await sb.from('cob_config').select('valor').eq('clave', 'VERSION').maybeSingle()); return d ? d.valor : '0'; }
+
+// ---------- Escritura (mismas reglas que el script) ----------
+function conCompromiso(cur, nv, r){
+  const out = { sComp: cur.sComp, vComp: cur.vComp, fComp: cur.fComp, incumple: Number(cur.incumple) || 0 };
+  if (nv.estado === 'gestionar' && (cur.estado !== 'gestionar' || cur.sComp === '' || cur.sComp == null)) {
+    out.sComp = Number(r.s) || 0; out.vComp = Number(r.ve) || 0; out.fComp = hoy();
+  }
+  const base = Number(cur.vComp) > 0 ? Number(cur.vComp) : Number(cur.sComp);
+  const ahora = Number(cur.vComp) > 0 ? Number(r.ve) : Number(r.s);
+  const noPago = !(base > 0) || ahora > base * 0.9;
+  if (cur.estado === 'gestionar' && cur.fecha && cur.fecha < hoy() && nv.fecha && nv.fecha !== cur.fecha && noPago) out.incumple++;
+  return out;
+}
+async function gestDe(id){ const d = chk(await sb.from('cob_gest').select('g').eq('id', id).maybeSingle()); return d ? d.g : {}; }
+async function saveGestion(id, val){
+  const r = await clienteDe(id); if (!r) throw new Error('Cliente no encontrado: ' + id);
+  const cur = await gestDe(id);
+  const v = { estado: String(val.estado || ''), fecha: String(val.fecha || ''), nota: String(val.nota || '').slice(0, 300), incob: String(val.incob || '') };
+  if (!v.estado && !v.fecha && !v.nota && !v.incob) { chk(await sb.from('cob_gest').delete().eq('id', id)); return v; }
+  Object.assign(v, conCompromiso(cur, v, r));
+  chk(await sb.from('cob_gest').upsert({ id, g: Object.assign({ cliente: r.n, vendedor: r.v }, v), ts: nowIso(), por: QUIEN }));
+  return Object.assign(v, { sComp: numONull(v.sComp), vComp: numONull(v.vComp), fComp: String(v.fComp || '') });
+}
+async function saveMati(id, val){
+  const r = await clienteDe(id); if (!r) throw new Error('Cliente no encontrado: ' + id);
+  chk(await sb.from('cob_mati').upsert({ id, ts: nowIso(), m: { cliente: r.n, vendedor: r.v, res: String(val.res || ''), monto: String(val.monto || ''), fecha: String(val.fecha || ''), nota: String(val.nota || '').slice(0, 300) } }));
+  log('Mati ' + id + ': ' + (val.res || ''));
+  return true;
+}
+async function aplicarRespuestas(items){
+  const stamp = new Date().toLocaleString('sv-SE', { timeZone: TZ }).replace(/[-: ]/g, '').replace(/^(\d{8})/, '$1-');
+  let n = 0;
+  for (const it of items.filter(it => it.ok && it.id)) {
+    const r = await clienteDe(it.id); if (!r) continue;
+    const cur = await gestDe(it.id);
+    const prev = { estado: cur.estado || '', fecha: cur.fecha || '' };
+    const nv = { estado: it.estado || cur.estado || '', fecha: it.fecha || cur.fecha || '', nota: cur.nota || '', incob: cur.incob || '' };
+    if (it.monto) nv.nota = ((it.resumen || '') + (it.resumen ? ' · ' : '') + fmt_(+it.monto)).slice(0, 200);
+    else if (it.resumen) nv.nota = String(it.resumen).slice(0, 200);
+    Object.assign(nv, conCompromiso(cur, nv, r));
+    chk(await sb.from('cob_gest').upsert({ id: it.id, g: Object.assign({ cliente: r.n, vendedor: r.v }, nv), ts: nowIso(), por: QUIEN }));
+    chk(await sb.from('cob_resp').upsert({ id: String(r.v).toLowerCase() + '-' + stamp + '-' + it.id, x: {
+      ts: nowIso(), vendedor: r.v, clienteId: it.id, cliente: r.n, dijo: it.dijo || '', resumen: it.resumen || '',
+      estadoAntes: prev.estado, fechaAntes: prev.fecha, estado: it.estado || '', fecha: it.fecha || '',
+      monto: it.monto ? +it.monto : null, vencido: r.ve, total: r.s, gestionada: false, miNota: '' } }));
+    n++;
+  }
+  log('Volcó ' + n + ' respuestas');
+  return n;
+}
+async function saveResp(id, patch){
+  const d = chk(await sb.from('cob_resp').select('x').eq('id', id).maybeSingle()); if (!d) throw new Error('Respuesta no encontrada');
+  const x = d.x;
+  if ('gestionada' in patch) x.gestionada = !!patch.gestionada;
+  if ('miNota' in patch) x.miNota = String(patch.miNota || '').slice(0, 300);
+  chk(await sb.from('cob_resp').update({ x }).eq('id', id));
+  return true;
+}
+
+// ---------- Importar Excel (lo que hacía el script con la carpeta de Drive) ----------
+function hojaA1(wb, nombre){
+  const ws = nombre === 0 ? wb.Sheets[wb.SheetNames[0]] : wb.Sheets[nombre];
+  if (!ws || !ws['!ref']) return null;
+  const rg = XLSX.utils.decode_range(ws['!ref']); rg.s.r = 0; rg.s.c = 0;
+  return XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', blankrows: true, raw: true, range: XLSX.utils.encode_range(rg) });
+}
+async function leerLibro(file){ return XLSX.read(await file.arrayBuffer(), { cellDates: true }); }
+function fechaDeArchivo(file){
+  const n = file.name;
+  let m = /(\d{2})-(\d{2})-(\d{4})/.exec(n);
+  if (m) return m[1] + '/' + m[2] + '/' + m[3];
+  m = /(\d{4})-(\d{2})-(\d{2})/.exec(n) || /^(20\d{2})(\d{2})(\d{2})\d{6}/.exec(n);
+  if (m) return m[3] + '/' + m[2] + '/' + m[1];
+  return new Date(file.lastModified).toLocaleDateString('es-AR', { timeZone: TZ, day:'2-digit', month:'2-digit', year:'numeric' });
+}
+function leerDeuda(v, nombre){
+  const hi = v.findIndex(r => r.map(String).indexOf('Tipo') >= 0 && r.map(String).indexOf('Saldo') >= 0);
+  if (hi < 0) throw new Error('El Excel "' + nombre + '" no tiene las columnas Tipo / Saldo.');
+  const h = v[hi].map(x => String(x).trim());
+  return v.slice(hi + 1).filter(r => String(r[h.indexOf('Tipo')]).trim()).map(r => { const o = {}; h.forEach((k, i) => { if (k) o[k] = r[i]; }); return o; });
+}
+function procesarDeuda(filas, maestro, antes, vend, c){
+  const vmap = {}; vend.forEach(v => { if (v.cod != null) vmap[v.cod] = v.k; });
+  const excl = String(c.EXCLUIR_CL || '1').split(',').map(s => s.trim()).filter(Boolean);
+  const porConj = {};
+  maestro.forEach(m => { const k = String(m.conj); if (k && k !== '0') (porConj[k] = porConj[k] || []).push(m); });
+  const conjv = {}, empates = [];
+  Object.keys(porConj).forEach(k => {
+    const cnt = {}, orden = [];
+    porConj[k].forEach(m => { if (m.v === 'SUPERVISOR') return; if (!cnt[m.v]) { cnt[m.v] = 0; orden.push(m.v); } cnt[m.v]++; });
+    const ord = orden.slice().sort((a, b) => cnt[b] - cnt[a] || orden.indexOf(a) - orden.indexOf(b));
+    conjv[k] = ord[0] || 'SUPERVISOR';
+    if (ord.length > 1 && cnt[ord[0]] === cnt[ord[1]]) empates.push({ conj: k, elegido: conjv[k], detalle: ord.map(x => x + ' ' + cnt[x]).join(', ') });
+  });
+  const porCod = {}; maestro.forEach(m => porCod[String(m.cod)] = m);
+  const addr = ms => { if (!ms || !ms.length) return {}; const x = ms.filter(m => m.lat !== '' && m.lat != null)[0] || ms[0]; return { fa: x.fa, dir: x.dir, tel: x.tel, lat: x.lat, lon: x.lon, ru: x.ru }; };
+  const rows = [];
+  filas.forEach(r => {
+    const t = String(r['Tipo']).trim(), cod = Number(r['Código']), saldo = Number(r['Saldo']) || 0;
+    if (t === 'CL' && excl.indexOf(String(cod)) >= 0) return;
+    if (saldo <= 0) return;
+    const id = t + '-' + cod, prev = antes[id];
+    const v = t === 'CL' ? (vmap[Number(r['Vendedor'])] || 'SUPERVISOR') : (conjv[String(cod)] || (prev && prev.v) || 'SUPERVISOR');
+    let ug = r['Ultima gestión'];
+    ug = ug instanceof Date ? ug.toLocaleDateString('en-CA', { timeZone: TZ }) : '';
+    const m = t === 'CL' ? (porCod[String(cod)] ? [porCod[String(cod)]] : []) : (porConj[String(cod)] || []);
+    const extra = m.length ? addr(m) : (prev ? { fa: prev.fa, dir: prev.dir, tel: prev.tel, lat: prev.lat, lon: prev.lon, ru: prev.ru } : {});
+    rows.push(Object.assign({
+      id, t, c: cod, n: String(r['Nombre']).trim(), v,
+      s: Math.round(saldo * 100) / 100, ve: Math.round((Number(r['Vencido']) || 0) * 100) / 100,
+      d: Number(r['Antiguedad deuda']) || 0, pc: Math.round((Number(r['Pend. Conciliar']) || 0) * 100) / 100,
+      ug, k: Number(r['Comprobantes']) || 0,
+      sc: t === 'CL' ? ((porCod[String(cod)] || {}).sc || (prev && prev.sc) || '') : 'CONJUNTO'
+    }, extra));
+  });
+  rows.forEach(r => { ['fa','dir','tel','ru'].forEach(k => r[k] = String(r[k] || '')); r.lat = numONull(r.lat); r.lon = numONull(r.lon); });
+  return { rows, empates };
+}
+async function importarDeuda(file){
+  const [vend, c, anterioresX, maestroX] = await Promise.all([vendedores(), cfg(), todo('cob_deuda'), todo('cob_maestro')]);
+  const v = hojaA1(await leerLibro(file), 0);
+  if (!v) throw new Error('El Excel está vacío.');
+  const anteriores = anterioresX.map(x => x.r);
+  const antes = {}; anteriores.forEach(r => antes[r.id] = r);
+  const res = procesarDeuda(leerDeuda(v, file.name), maestroX.map(x => x.m), antes, vend, c);
+  if (!res.rows.length) throw new Error('El Excel no trajo clientes con deuda.');
+  const fecha = fechaDeArchivo(file), fIso = iso_(fecha);
+  const fechaPrev = String(c.FECHA_CORTE || ''), reimporta = fechaPrev === fecha, hayAntes = anteriores.length > 0;
+  res.rows.forEach(r => {
+    const p = antes[r.id];
+    if (reimporta) { r.alta = p ? p.alta : fIso; r.sAnt = p ? p.sAnt : null; r.veAnt = p ? p.veAnt : null; r.fAnt = p ? p.fAnt : ''; }
+    else { r.alta = p ? (p.alta || '') : (hayAntes ? fIso : ''); r.sAnt = p ? p.s : (hayAntes ? 0 : null); r.veAnt = p ? p.ve : (hayAntes ? 0 : null); r.fAnt = hayAntes ? iso_(fechaPrev) : ''; }
+  });
+  // cancelados: los que tenían deuda y ya no aparecen
+  if (hayAntes && !reimporta) {
+    const esta = {}; res.rows.forEach(r => esta[r.id] = true);
+    const G = {}; (await todo('cob_gest')).forEach(x => G[x.id] = x.g);
+    const canc = anteriores.filter(r => !esta[r.id]).map(r => ({ fecha: fIso, x: { id: r.id, n: r.n, v: r.v, s: Number(r.s) || 0, ve: Number(r.ve) || 0, estado: (G[r.id] || {}).estado || '' } }));
+    if (canc.length) await enLotes('cob_canc', canc);
+  }
+  // reemplaza la deuda
+  const nuevos = {}; res.rows.forEach(r => nuevos[r.id] = true);
+  const sacar = anteriores.filter(r => !nuevos[r.id]).map(r => r.id);
+  for (let i = 0; i < sacar.length; i += 200) chk(await sb.from('cob_deuda').delete().in('id', sacar.slice(i, i + 200)));
+  await enLotes('cob_deuda', res.rows.map(r => ({ id: r.id, r })), true);
+  // base de compromisos que falten
+  const porId = {}; res.rows.forEach(r => porId[r.id] = r);
+  const falta = (await todo('cob_gest')).filter(x => x.g.estado === 'gestionar' && porId[x.id] && (x.g.sComp === '' || x.g.sComp == null));
+  for (const x of falta) { const r = porId[x.id]; x.g.sComp = r.s; x.g.vComp = r.ve; x.g.fComp = String(x.ts || '').slice(0, 10) || hoy(); chk(await sb.from('cob_gest').update({ g: x.g }).eq('id', x.id)); }
+  await setCfg('FECHA_CORTE', fecha); await setCfg('ULTIMO_ARCHIVO', file.name); await setCfg('ULTIMA_IMPORTACION', ahoraTxt());
+  // historial por vendedor
+  chk(await sb.from('cob_hist').delete().eq('fecha', fIso));
+  const g = {}; const dInc = Number(c.DIAS_INCOBRABLE) || 365;
+  res.rows.forEach(r => { const x = g[r.v] = g[r.v] || { n: 0, s: 0, ve: 0, inc: 0 }; x.n++; x.s += r.s; x.ve += r.ve; if (r.d >= dInc) x.inc++; });
+  await enLotes('cob_hist', Object.keys(g).map(k => ({ fecha: fIso, x: { vendedor: k, clientes: g[k].n, total: Math.round(g[k].s), vencido: Math.round(g[k].ve), incobrables: g[k].inc } })));
+  const nNuevos = res.rows.filter(r => r.alta === fIso && hayAntes).length;
+  const avisos = [];
+  const sinVend = res.rows.filter(r => r.v === 'SUPERVISOR' && !antes[r.id]);
+  if (sinVend.length) avisos.push(sinVend.length + ' cliente(s) nuevo(s) sin vendedor quedaron en Supervisor');
+  if (res.empates.length) avisos.push(res.empates.length + ' conjunto(s) con empate de vendedores');
+  if (!maestroX.length) avisos.push('falta cargar el maestro de clientes (direcciones y vendedor de conjuntos nuevos)');
+  const msg = 'Deuda al ' + fecha + ' importada: ' + res.rows.length + ' clientes' + (nNuevos ? ', ' + nNuevos + ' nuevos' : '') + '.' + (avisos.length ? ' Ojo: ' + avisos.join('; ') + '.' : '');
+  log(msg);
+  return msg;
+}
+async function importarMaestro(file){
+  const wb = await leerLibro(file);
+  const cl = hojaA1(wb, 'Clientes'); if (!cl) throw new Error('El maestro no tiene la hoja "Clientes".');
+  const j = hojaA1(wb, 'Jerarquía MKT');
+  const scmap = {};
+  if (j) { const h = j[1].map(String), ic = h.indexOf('Código'), is = h.indexOf('Subcanal MKT'); j.slice(2).forEach(r => { if (r[ic] !== '') scmap[String(r[ic])] = String(r[is]).trim(); }); }
+  const rutaVend = {}; (await vendedores()).forEach(v => { if (v.cent != null) rutaVend[v.cent] = v.k; });
+  const txt = x => x == null ? '' : String(x).trim();
+  const num = x => { const v = Number(x); return isFinite(v) && v !== 0 && x !== '' ? Math.round(v * 1e6) / 1e6 : ''; };
+  const filas = cl.slice(3).filter(r => r[3] !== '' && !isNaN(Number(r[3]))).map(r => {
+    const ruta = Number(r[47]); const cent = isFinite(ruta) && r[47] !== '' ? Math.floor(ruta / 100) : 0;
+    const tels = [txt(r[12]), txt(r[13])].filter(t => t && t !== '0');
+    return { cod: Number(r[3]), sc: scmap[String(r[43])] || '', ruta: r[47] === '' ? '' : ruta, conj: txt(r[74]) || '0',
+      fa: txt(r[6]), tel: tels.filter((t, i) => tels.indexOf(t) === i).join(' / '), dir: txt(r[14]),
+      lat: num(r[20]), lon: num(r[19]), ru: txt(r[48]), v: rutaVend[cent] || 'SUPERVISOR' };
+  });
+  if (!filas.length) throw new Error('No encontré clientes en la hoja "Clientes".');
+  const unicos = {}; filas.forEach(m => unicos[m.cod] = m);
+  chk(await sb.from('cob_maestro').delete().gte('cod', -2147483648));
+  await enLotes('cob_maestro', Object.values(unicos).map(m => ({ cod: m.cod, m })));
+  await setCfg('ULTIMO_MAESTRO', file.name);
+  log('Maestro actualizado: ' + file.name + ' (' + filas.length + ' clientes)');
+  return 'Maestro cargado (' + Object.keys(unicos).length + ' clientes). Se usa desde la próxima importación de deuda.';
+}
+
+// ---------- Pasar los datos que hoy tiene el script (una sola vez) ----------
+async function migrar(d){
+  const yaHay = chk(await sb.from('cob_deuda').select('id', { count: 'exact', head: true }));
+  await enLotes('cob_deuda', d.data.map(r => ({ id: r.id, r })), true);
+  await enLotes('cob_gest', Object.keys(d.G).map(id => { const r = d.data.find(x => x.id === id) || {}; return { id, g: Object.assign({ cliente: r.n || '', vendedor: r.v || '' }, d.G[id]), por: 'migración' }; }), true);
+  await enLotes('cob_mati', Object.keys(d.M).map(id => { const r = d.data.find(x => x.id === id) || {}; return { id, m: Object.assign({ cliente: r.n || '', vendedor: r.v || '' }, d.M[id]) }; }), true);
+  await enLotes('cob_resp', d.R.map(x => { const o = Object.assign({}, x); const id = o._id; delete o._id; return { id, x: o }; }), true);
+  if (d.canc && d.canc.length) await enLotes('cob_canc', d.canc.map(x => { const o = Object.assign({}, x); const f = o.fecha; delete o.fecha; return { fecha: f, x: o }; }));
+  await setCfg('FECHA_CORTE', d.fecha || ''); await setCfg('ULTIMA_IMPORTACION', d.importado || ''); await setCfg('ULTIMO_ARCHIVO', d.archivo || '');
+  log('Migración desde el script: ' + d.data.length + ' clientes');
+  return { clientes: d.data.length, gest: Object.keys(d.G).length, mati: Object.keys(d.M).length, resp: d.R.length, canc: (d.canc||[]).length };
+}
+
+window.COB = { getData, getVersion, saveGestion, saveMati, aplicarRespuestas, saveResp, importarDeuda, importarMaestro, migrar };
+
+// ---------- Arranque: con la sesión de la app, carga los datos y después la pantalla ----------
+window.cobArrancar = async function(){
+  const s = document.getElementById('saveState');
+  try {
+    const { data: { session } } = await sb.auth.getSession();
+    if (!session) { s.textContent = 'Entrá a la app primero'; s.classList.add('err'); return; }
+    const p = chk(await sb.from('perfiles').select('*').eq('id', session.user.id).maybeSingle());
+    if (!p || !['jefa','pasante'].includes(p.rol)) { s.textContent = 'Sin acceso'; s.classList.add('err'); return; }
+    QUIEN = p.nombre || p.usuario || session.user.email || '';
+    window.BOOT = await getData();
+    const sc = document.createElement('script'); sc.src = 'cob-app.js?v=7'; document.body.appendChild(sc);
+  } catch (e) { s.textContent = 'Error: ' + (e.message || e); s.classList.add('err'); }
+};
+})();
