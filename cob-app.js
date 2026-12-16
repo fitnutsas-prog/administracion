@@ -255,7 +255,7 @@ function render(){
   if (tab==='INCOB') { view.innerHTML = incobHTML(); restoreFocus(ae); return; }
   if (tab==='RESP') { view.innerHTML = respHTML(); restoreFocus(ae); return; }
   if (tab==='SEG') { view.innerHTML = segHTML(); restoreFocus(ae); return; }
-  if (tab==='REP') { view.innerHTML = repHTML(); restoreFocus(ae); return; }
+  if (tab==='REP') { view.innerHTML = repSimpleHTML(); restoreFocus(ae); return; }
   if (tab==='MES') { view.innerHTML = mesHTML(); restoreFocus(ae); return; }
   h = summaryHTML() + (ADMIN ? anHTML() + volcarHTML() : '');
   if (tab==='SUPERVISOR') h += supGroupsHTML() + `<h2>Clientes sin vendedor asignado</h2>`;
@@ -1114,5 +1114,80 @@ function gestoresHTML(m){
 .ge-l{font-size:13px;margin-top:4px}
 .ge-s{color:var(--ink-soft);font-size:12px}
 @media (max-width:900px){.an-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}.ge-grid{grid-template-columns:1fr}}`; document.head.appendChild(st); })();
+
+// ---------- Reporte simple: mis indicadores, avance de vendedores y de Vico, Gon y Mati ----------
+function repAvance(k){
+  const h = histDe(k).map(x=>({fecha:x.fecha,total:+x.total||0,vencido:+x.vencido||0}));
+  const mes = TODAY.slice(0,7), ini = ultimoDelMes(h, mesAnt(mes)) || primeroDelMes(h, mes), fin = h[h.length-1];
+  return {ini, fin};
+}
+function repSimpleHTML(){
+  const mes = TODAY.slice(0,7);
+  // Mis indicadores (empresa)
+  const ht = histTotal(); const fin = ht[ht.length-1] || {total:0,vencido:0,fecha:''};
+  const ini = ultimoDelMes(ht, mesAnt(mes)) || primeroDelMes(ht, mes);
+  const meta = BOOT.meta || 150e6; const dMes = ini ? fin.total-ini.total : 0;
+  const falta = fin.total - meta, pv = pct(fin.vencido, fin.total);
+  const fd = f => f ? f.slice(8,10)+'/'+f.slice(5,7) : '';
+  const mio = `<h2>Mis indicadores</h2><div class="rs-mio">
+    <div class="rs-card"><span class="k">Deuda total contra la meta</span><b>${fmtM(fin.total)}</b>
+      <div class="rs-meta"><i style="width:${Math.min(100, meta/Math.max(fin.total,meta)*100)}%"></i></div>
+      <small class="${falta>0?'due':'okc'}">${falta>0?'Faltan '+fmtM(falta)+' para llegar a '+fmtM(meta):'Debajo de la meta de '+fmtM(meta)}</small></div>
+    <div class="rs-card"><span class="k">Cómo va el mes</span><b class="${dMes>1?'due':dMes<-1?'okc':''}">${signo(dMes)}${fmtM(Math.abs(dMes))}</b>
+      <small>${dMes<-1?'Bajó':'Subió'} desde el cierre del ${fd(ini&&ini.fecha)}</small></div>
+    <div class="rs-card"><span class="k">Deuda vencida</span><b class="${pv>70?'due':''}">${pv}%</b>
+      <small>${fmtM(fin.vencido)} de ${fmtM(fin.total)}</small></div></div>`;
+  // Vendedores
+  const fs = VEND.map(v=>{ const a = repAvance(v.k), ix = indicadores(v.k); return {k:v.k, n:v.n, ini:a.ini, fin:a.fin, ix}; }).filter(f=>f.fin && f.ix.tot);
+  const max = Math.max(1, ...fs.map(f=>Math.max(f.fin.total, f.ini?f.ini.total:0)));
+  const fila = f => { const c = vc(f.k); const d = f.ini ? f.fin.total - f.ini.total : 0;
+    return `<tr data-repv="${f.k}"><td><span class="vchip" style="background:${c[0]}">${esc(f.n)}</span></td>
+      <td class="rs-bars"><span class="rs-b rs-ant" style="width:${f.ini?f.ini.total/max*100:0}%"></span><span class="rs-b" style="width:${f.fin.total/max*100}%;background:${c[0]}"></span></td>
+      <td class="${d>1?'due':d<-1?'ok':''}">${signo(d)}${fmtM(Math.abs(d))}<small>${f.ini?fmtM(f.ini.total)+' → '+fmtM(f.fin.total):''}</small></td>
+      <td class="${f.ix.cumpl==null?'':f.ix.cumpl>=60?'ok':'due'}">${f.ix.cumpl==null?'—':f.ix.cumpl+'%'}<small>${f.ix.cumpl==null?'sin compromisos vencidos':f.ix.cumplieron+' de '+(f.ix.cumplieron+f.ix.fallaron)}</small></td>
+      <td class="${f.ix.venc>80?'due':''}">${f.ix.venc}%</td></tr>`; };
+  const vend = `<h2>Avance de los vendedores en ${MESN[+mes.slice(5)-1]}</h2>
+    <div class="list rep-tab rs-tab"><table><thead><tr><th>Vendedor</th><th>Deuda: cierre anterior y hoy</th><th>Cómo va el mes</th><th>Cumplió compromisos</th><th>% vencido</th></tr></thead><tbody>${fs.map(fila).join('')}</tbody></table></div>
+    <p class="vhint rs-ley"><i class="rs-ant"></i>Cierre del mes anterior <i style="background:var(--ink)"></i>Hoy · Tocá un vendedor para ver sus clientes.</p>`;
+  // Vico, Gon y Mati
+  const canc = cancDelMes(mes).filas;
+  const gs = GESTORES.map(gx=>{
+    const rs = DATA.filter(r=>gx.est.includes((G[r.id]||{}).estado));
+    const tot = rs.reduce((a,r)=>a+r.s,0), ven = rs.reduce((a,r)=>a+r.ve,0);
+    const mov = rs.filter(r=>r.sAnt!=null && !isNueva(r)).reduce((a,r)=>a+(r.s-r.sAnt),0);
+    const cc = canc.filter(x=>gx.est.includes(x.e));
+    return {gx, cli:rs.length, tot, ven, mov, ccN:cc.length, ccS:cc.reduce((a,x)=>a+x.s,0)}; });
+  const gmax = Math.max(1, ...gs.map(g=>g.tot));
+  const gest = `<h2>Avance de Vico, Gon y Mati</h2>
+    <div class="list rep-tab rs-tab"><table><thead><tr><th>A cargo de</th><th>Deuda a cargo (vencida en oscuro)</th><th>Contra el corte anterior</th><th>Cobradas en el mes</th><th>% vencido</th></tr></thead><tbody>
+    ${gs.map(g=>`<tr><td><span class="vchip" style="background:${g.gx.c}">${g.gx.n}</span></td>
+      <td class="rs-bars"><span class="rs-b rs-g" style="width:${g.tot/gmax*100}%;--g:${g.gx.c}"><span style="width:${pct(g.ven,g.tot)}%;background:${g.gx.c}"></span></span><small>${fmtM(g.tot)} · ${g.cli} clientes</small></td>
+      <td class="${g.mov>1?'due':g.mov<-1?'ok':''}">${signo(g.mov)}${fmtM(Math.abs(g.mov))}</td>
+      <td class="${g.ccN?'ok':''}">${g.ccN?g.ccN+' · '+fmtM(g.ccS):'—'}<small>cuentas que quedaron en cero</small></td>
+      <td class="${pct(g.ven,g.tot)>80?'due':''}">${pct(g.ven,g.tot)}%</td></tr>`).join('')}
+    </tbody></table></div>
+    <p class="vhint">Cuenta los clientes con comentario "Hablar Vico", "Hablar Gon", "Ir Mati" o "Es de Mati".</p>`;
+  return mio + vend + gest + `<details class="rs-det"><summary>Detalle para la reunión</summary>${repHTML()}</details>`;
+}
+(function(){ const st=document.createElement('style'); st.textContent=`
+.rs-mio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.rs-card{background:var(--paper-raised);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.rs-card .k{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-soft);margin-bottom:4px}
+.rs-card b{display:block;font-family:var(--f-num);font-size:26px;font-weight:700;color:var(--ink)}
+.rs-card b.due,.rs-card small.due{color:var(--red)} .rs-card b.okc,.rs-card small.okc{color:var(--ok)}
+.rs-card small{display:block;font-size:12.5px;color:var(--ink-soft);margin-top:4px}
+.rs-meta{height:8px;background:#f3d9d4;border-radius:4px;margin-top:8px;overflow:hidden}
+.rs-meta i{display:block;height:100%;background:var(--ok)}
+.rs-tab td.rs-bars{width:38%;text-align:left}
+.rs-b{display:block;height:10px;border-radius:3px;margin:2px 0;min-width:2px}
+.rs-ant{background:#cfd6e3}
+.rs-g{height:14px;border:1.5px solid var(--g);background:#fff;overflow:hidden}
+.rs-g span{display:block;height:100%}
+.rs-tab td small{display:block;font-size:11px;color:var(--ink-soft);font-weight:400}
+.rs-ley i{display:inline-block;width:12px;height:10px;border-radius:2px;margin:0 6px 0 10px;vertical-align:-1px}
+.rs-ley i:first-child{margin-left:0}
+.rs-det{margin-top:22px}
+.rs-det>summary{cursor:pointer;font-weight:600;color:var(--ink-soft);padding:8px 0}
+@media (max-width:900px){.rs-mio{grid-template-columns:1fr}}`; document.head.appendChild(st); })();
 
 renderTabs(); render();
