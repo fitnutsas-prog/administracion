@@ -361,7 +361,7 @@ async function saveResp(id, patch){
 // ---------- Actualización automática ----------
 function aplicarDatos(d){
   DATA = d.data; G = d.G; R = d.R; M = d.M; VERSION = d.version; CANC = d.canc || [];
-  BOOT.hist = d.hist || []; BOOT.cancAll = d.cancAll || []; BOOT.cancPrev = d.cancPrev || {}; BOOT.meta = d.meta || BOOT.meta;
+  BOOT.hist = d.hist || []; BOOT.cancAll = d.cancAll || []; BOOT.cancPrev = d.cancPrev || {}; BOOT.cancPrevGest = d.cancPrevGest || []; BOOT.meta = d.meta || BOOT.meta;
   byId = Object.fromEntries(DATA.map(r=>[r.id,r]));
   document.getElementById('fechaCorte').textContent = d.fecha || 'sin importar';
   BOOT.importado = d.importado; BOOT.archivo = d.archivo; headerInfo();
@@ -753,6 +753,8 @@ function repHTML(){
       <div><span class="k">Incobrables</span><span class="v">${fmt(T.inc||0)}</span></div>
     </div>
     <h2>Deuda por vendedor</h2>${repBarras(fs)}
+    ${indicadoresHTML()}
+    ${gestoresHTML(TODAY.slice(0,7))}
     <h2>Para la reunión</h2>
     <div class="list rep-tab"><table><thead><tr><th>Vendedor</th><th>Clientes</th><th>Total</th><th>Vencido</th><th>% venc.</th><th>Contra corte ant.</th><th>A gestionar</th><th>No cumplieron</th><th>Pagaron</th><th>Deuda nueva</th><th>Viejas sin definir</th></tr></thead><tbody>
     ${fs.map(f=>`<tr data-repv="${f.k}"><td><span class="vchip" style="background:${vc(f.k)[0]}">${esc(f.n)}</span></td>${td(f.cli)}${td(fmt(f.tot))}${td(fmt(f.ven),'due')}${td((f.tot?Math.round(f.ven/f.tot*100):0)+'%')}${td((f.cambio>1?'+':f.cambio<-1?'−':'')+fmt(Math.abs(f.cambio)), f.cambio>1?'due':f.cambio<-1?'ok':'')}${td(f.gest)}${td(f.nocumplio, f.nocumplio?'due':'')}${td(f.pagaron, f.pagaron?'ok':'')}${td(f.nuevas+(f.nuevas?' · '+fmt(f.nuevasM):''))}${td(f.viejas, f.viejas?'due':'')}</tr>`).join('')}
@@ -864,7 +866,17 @@ function anHTML(){
   const ev = rs.map(evalComp).filter(Boolean); const cnt = k2 => ev.filter(e=>e.k===k2).length;
   const comp = ev.length ? `<p class="an-txt">Compromisos de pago: <b>${ev.length}</b> · pagaron <b class="okc">${cnt('pago')}</b> · pagaron una parte <b>${cnt('parcial')}</b> · no cumplieron <b class="${cnt('nocumplio')?'due':''}">${cnt('nocumplio')}</b> · sin fecha <b>${cnt('sinfecha')}</b> · en plazo <b>${ev.length-cnt('pago')-cnt('parcial')-cnt('nocumplio')-cnt('sinfecha')}</b>.</p>` : '';
   const viejo = rs.filter(r=>r.d>90).reduce((a,r)=>a+r.s,0);
+  const ki = indicadores(k);
+  const kpis = `<div class="an-kpis">${[
+    ['Variación del mes', ki.dT==null?'—':signo(ki.dT)+fmtM(Math.abs(ki.dT)), ki.dT>1?'due':ki.dT<-1?'okc':''],
+    ['Canceladas en el mes', ki.cancN+' · '+fmtM(ki.cancS), ki.cancN?'okc':''],
+    ['Cumplió compromisos', ki.cumpl==null?'—':ki.cumpl+'%', ki.cumpl==null?'':ki.cumpl>=60?'okc':'due'],
+    ['Deuda con gestión', ki.conGest+'%', ki.conGest>=90?'okc':'due'],
+    ['Antigüedad promedio', ki.dias+' días', ki.dias>90?'due':''],
+    ['Deuda de +90 días', ki.mas90+'%', ki.mas90>25?'due':''],
+  ].map(([t,v,c])=>`<div><span class="k">${t}</span><span class="v ${c}">${v}</span></div>`).join('')}</div>`;
   return `<details class="an" ${(anAbierto===undefined ? (function(){try{return localStorage.getItem('cob_an')!=='0'}catch(e){return true}})() : anAbierto)?'open':''} id="anBox"><summary>Análisis de ${esc(vName(k))}</summary>
+    ${kpis}
     <div class="an-grid">
       <div class="an-card an-wide"><h3>Cómo vino su deuda</h3>${lineas([{n:'Total',c:c[0],pts:h.map(x=>({fecha:x.fecha,y:x.total})),fill:true},{n:'Vencida',c:'#B5402C',pts:h.map(x=>({fecha:x.fecha,y:x.vencido}))}],{titulo:'Deuda de '+vName(k)})}${tend}</div>
       <div class="an-card"><h3>Antigüedad de la deuda</h3>${barras(ag, tot)}<p class="an-txt">${pct(viejo,tot)}% de su deuda tiene más de 90 días.</p></div>
@@ -944,6 +956,7 @@ function mesHTML(){
     <tr class="tot"><td>Total</td>${td(fmtM(T.ini))}${td(fmtM(T.fin))}${td(signo(dT)+fmtM(Math.abs(dT)), dT>1?'due':dT<-1?'ok':'')}${td(fmtM(T.finV))}${td(pct(T.finV,T.fin)+'%')}${td(signo(dV)+fmtM(Math.abs(dV)), dV>1?'due':dV<-1?'ok':'')}${td(T.cancN+' · '+fmtM(T.canc))}${td(T.cli)}</tr>
     </tbody></table></div>
     <h2>Variación de cada vendedor en el mes</h2>${barrasVar(d.fil)}
+    ${gestoresHTML(m)}
     <h2>Cierre de cada mes</h2>
     <div class="list rep-tab"><table><thead><tr><th>Mes</th><th>Último corte</th><th>Deuda total</th><th>Vencida</th><th>% venc.</th><th>Canceladas</th><th>Contra la meta</th></tr></thead><tbody>
     ${evo.map(e=>`<tr><td>${mesNom(e.m)}</td>${td(fshort(e.u.fecha))}${td(fmtM(e.u.total))}${td(fmtM(e.u.vencido))}${td(pct(e.u.vencido,e.u.total)+'%')}${td(e.cc?fmtM(e.cc):'—')}${td((e.u.total<=meta?'−':'+')+fmtM(Math.abs(e.u.total-meta)), e.u.total<=meta?'ok':'due')}</tr>`).join('')}
@@ -1016,5 +1029,90 @@ svg.ln{width:100%;height:auto;display:block}
   .summary,.an-card,.rep-tab,.rep-graf,.mes-conc{break-inside:avoid}
   .rep-tab tr[data-repv]{cursor:default}
 }`; document.head.appendChild(st); })();
+
+
+// ---------- Indicadores de cobranza y gestión de Vico, Gon y Mati ----------
+var GESTORES = [
+  {k:'vico', n:'Vico', est:['vico'], c:'#C1622B'},
+  {k:'gon',  n:'Gon',  est:['gon'],  c:'#8E6E25'},
+  {k:'mati', n:'Mati', est:['ir_mati','es_mati'], c:'#5B3A8C'}];
+function cancDelMes(m){
+  // cuentas canceladas en el mes: [{v, s, e}]
+  const viejos = (BOOT.cancPrevGest||[]).filter(x=>x.m===m);
+  const prevAgg = (BOOT.cancPrev||{})[m];
+  if (prevAgg) return {porVend: prevAgg, filas: viejos.map(x=>({v:x.v, s:+x.s, e:x.e}))};
+  const filas = (BOOT.cancAll||[]).filter(x=>x.fecha.slice(0,7)===m).map(x=>({v:x.v, s:+x.s||0, e:x.estado||''}));
+  const porVend = {}; filas.forEach(x=>{ porVend[x.v] = porVend[x.v]||{n:0,s:0}; porVend[x.v].n++; porVend[x.v].s += x.s; });
+  return {porVend, filas};
+}
+function indicadores(k){
+  const rs = DATA.filter(r=>r.v===k && !isIncob(r));
+  const tot = rs.reduce((a,r)=>a+r.s,0) || 0;
+  const h = histDe(k).map(x=>({fecha:x.fecha,total:+x.total}));
+  const mes = TODAY.slice(0,7), ant = ultimoDelMes(h, mesAnt(mes)) || primeroDelMes(h, mes), act = h[h.length-1];
+  const cm = (cancDelMes(mes).porVend||{})[k] || {n:0,s:0};
+  const ev = rs.map(evalComp).filter(Boolean);
+  const cumplieron = ev.filter(e=>e.k==='pago'||e.k==='parcial').length, fallaron = ev.filter(e=>e.k==='nocumplio').length;
+  return {
+    dT: ant&&act ? act.total-ant.total : null,
+    cancN: cm.n, cancS: cm.s,
+    cumpl: cumplieron+fallaron ? Math.round(cumplieron/(cumplieron+fallaron)*100) : null, cumplieron, fallaron,
+    conGest: pct(rs.filter(r=>(G[r.id]||{}).estado).reduce((a,r)=>a+r.s,0), tot),
+    dias: tot ? Math.round(rs.reduce((a,r)=>a+r.s*(r.d||0),0)/tot) : 0,
+    mas90: pct(rs.filter(r=>r.d>90).reduce((a,r)=>a+r.s,0), tot),
+    venc: pct(rs.reduce((a,r)=>a+r.ve,0), tot), tot
+  };
+}
+function indicadoresHTML(){
+  const fs = VEND.map(v=>Object.assign({k:v.k, n:v.n}, indicadores(v.k))).filter(f=>f.tot);
+  const td = (v,cls)=>`<td class="${cls||''}">${v}</td>`;
+  return `<h2>Indicadores de cobranza por vendedor</h2>
+    <div class="list rep-tab"><table><thead><tr><th>Vendedor</th><th>Variación del mes</th><th>Canceladas en el mes</th><th>Cumplió compromisos</th><th>Deuda con gestión</th><th>Antigüedad promedio</th><th>Deuda +90 días</th><th>% vencido</th></tr></thead><tbody>
+    ${fs.map(f=>`<tr data-repv="${f.k}"><td><span class="vchip" style="background:${vc(f.k)[0]}">${esc(f.n)}</span></td>${td(f.dT==null?'—':signo(f.dT)+fmtM(Math.abs(f.dT)), f.dT>1?'due':f.dT<-1?'ok':'')}${td(f.cancN?f.cancN+' · '+fmtM(f.cancS):'—', f.cancN?'ok':'')}${td(f.cumpl==null?'—':`${f.cumpl}% <small>(${f.cumplieron} de ${f.cumplieron+f.fallaron})</small>`, f.cumpl==null?'':f.cumpl>=60?'ok':'due')}${td(f.conGest+'%', f.conGest>=90?'ok':'due')}${td(f.dias+' días', f.dias>90?'due':'')}${td(f.mas90+'%', f.mas90>25?'due':'')}${td(f.venc+'%')}</tr>`).join('')}
+    </tbody></table></div>
+    <p class="vhint" style="margin-top:6px">Variación y canceladas: contra el cierre del mes anterior. Cumplió compromisos: de los que tenían fecha vencida o ya pagaron, cuántos pagaron todo o una parte. Deuda con gestión: parte de la deuda que tiene un comentario cargado.</p>`;
+}
+function gestoresHTML(m){
+  const enCurso = m === TODAY.slice(0,7);
+  const canc = cancDelMes(m).filas;
+  const cards = GESTORES.map(gx=>{
+    const rs = enCurso ? DATA.filter(r=>gx.est.includes((G[r.id]||{}).estado)) : [];
+    const tot = rs.reduce((a,r)=>a+r.s,0), ven = rs.reduce((a,r)=>a+r.ve,0);
+    const conAnt = rs.filter(r=>r.sAnt!=null && !isNueva(r)); const mov = conAnt.reduce((a,r)=>a+(r.s-r.sAnt),0);
+    const cc = canc.filter(x=>gx.est.includes(x.e)); const ccS = cc.reduce((a,x)=>a+x.s,0);
+    const dias = tot ? Math.round(rs.reduce((a,r)=>a+r.s*(r.d||0),0)/tot) : 0;
+    const porV = {}; rs.forEach(r=>{ porV[r.v]=(porV[r.v]||0)+r.s; });
+    const topV = Object.keys(porV).sort((a,b)=>porV[b]-porV[a]).slice(0,3).map(v=>`${vName(v)} ${fmtM(porV[v])}`).join(' · ');
+    let extra = '';
+    if (gx.k==='mati' && enCurso){
+      const mc = matiClients(); const res = {}; let monto = 0;
+      mc.forEach(x=>{ const mm = M[x.r.id]||{}; const t = mm.res||''; res[t]=(res[t]||0)+1; if (mm.res==='cobro'||mm.res==='parcial') monto += Number(String(mm.monto||'').replace(/[^\d,.-]/g,'').replace(/\./g,'').replace(',','.'))||0; });
+      extra = `<div class="ge-l">Visitas: ${mc.length} · cobró todo ${res.cobro||0} · cobró una parte ${res.parcial||0} · compromiso ${res.compromiso||0} · pendientes ${res['']||0}${monto?` · cobrado ${fmtM(monto)}`:''}</div>`;
+    }
+    return `<div class="ge" style="--g:${gx.c}"><h3>${gx.n}</h3>
+      ${enCurso?`<div class="ge-k"><div><span class="k">Clientes</span><b>${rs.length}</b></div><div><span class="k">Deuda a cargo</span><b>${fmtM(tot)}</b></div><div><span class="k">Vencida</span><b class="due">${fmtM(ven)}</b></div><div><span class="k">Antigüedad prom.</span><b>${dias} d</b></div></div>
+      <div class="ge-l">Contra el corte anterior: <b class="${mov>1?'due':mov<-1?'okc':''}">${signo(mov)}${fmtM(Math.abs(mov))}</b></div>`:''}
+      <div class="ge-l">Canceladas en ${MESN[+m.slice(5)-1]}: <b class="${cc.length?'okc':''}">${cc.length} · ${fmtM(ccS)}</b></div>
+      ${extra}${topV?`<div class="ge-l ge-s">Más deuda de: ${esc(topV)}</div>`:''}</div>`;
+  }).join('');
+  return `<h2>Gestión de Vico, Gon y Mati${enCurso?'':' · '+mesNom(m)}</h2><div class="ge-grid">${cards}</div>
+    <p class="vhint" style="margin-top:6px">Cuenta los clientes con comentario "Hablar Vico", "Hablar Gon", "Ir Mati" o "Es de Mati". Canceladas: clientes con ese comentario que quedaron en cero en el mes.</p>`;
+}
+(function(){ const st=document.createElement('style'); st.textContent=`
+.an-kpis{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin:2px 0 12px}
+.an-kpis>div{background:#fff;border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+.an-kpis .k{display:block;font-size:10.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-soft)}
+.an-kpis .v{font-family:var(--f-num);font-size:16px;font-weight:600;color:var(--ink)}
+.an-kpis .v.due{color:var(--red)} .an-kpis .v.okc{color:var(--ok)}
+.rep-tab td small{color:var(--ink-soft);font-size:11px}
+.ge-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.ge{background:var(--paper-raised);border:1px solid var(--line);border-top:4px solid var(--g);border-radius:8px;padding:12px 14px}
+.ge h3{margin:0 0 8px;color:var(--g);font-size:18px;font-family:var(--f-display)}
+.ge-k{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;margin-bottom:8px}
+.ge-k .k{display:block;font-size:10.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-soft)}
+.ge-k b{font-family:var(--f-num);font-size:15px}
+.ge-l{font-size:13px;margin-top:4px}
+.ge-s{color:var(--ink-soft);font-size:12px}
+@media (max-width:900px){.an-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}.ge-grid{grid-template-columns:1fr}}`; document.head.appendChild(st); })();
 
 renderTabs(); render();

@@ -62,3 +62,5 @@ details.tarjeta summary{cursor:pointer;font-weight:600}
 .script-barra{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0}
 .script-marco{width:100%;height:calc(100vh - 190px);min-height:520px;border:1px solid var(--borde);border-radius:10px;background:#fff;display:block;margin-bottom:16px}
 #app.ancho main{max-width:none}
+
+.app-marco{border:0;border-radius:0;background:transparent;height:900px;min-height:0;overflow:hidden}

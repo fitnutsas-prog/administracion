@@ -45,6 +45,7 @@ async function getData(){
   const [cancAll, hist] = await Promise.all([todo('cob_canc'), todo('cob_hist')]);
   const canc = cancAll.filter(x => x.fecha >= desde);
   let cancPrev = {}; try { cancPrev = JSON.parse(c.CANC_PREVIO || '{}'); } catch(e){}
+  let cancPrevGest = []; try { cancPrevGest = JSON.parse(c.CANC_PREVIO_GEST || '[]'); } catch(e){}
   const G = {}; gest.forEach(x => G[x.id] = Object.assign({ estado:'', fecha:'', nota:'', incob:'', sComp:null, vComp:null, fComp:'', incumple:0 }, x.g));
   const M = {}; mati.forEach(x => M[x.id] = { res: x.m.res || '', monto: x.m.monto || '', fecha: x.m.fecha || '', nota: x.m.nota || '' });
   return {
@@ -53,7 +54,7 @@ async function getData(){
     R: resp.map(x => Object.assign({}, x.x, { _id: x.id })),
     canc: canc.map(x => Object.assign({ fecha: x.fecha }, x.x)),
     cancAll: cancAll.map(x => Object.assign({ fecha: x.fecha }, x.x)),
-    cancPrev,
+    cancPrev, cancPrevGest,
     hist: hist.map(x => Object.assign({ fecha: x.fecha }, x.x)).sort((a, b) => a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0),
     meta: Number(c.META_TOTAL) || 150000000,
     vend: vend.map(v => ({ k: v.k, n: v.n, c: v.c })),
@@ -280,7 +281,7 @@ window.cobArrancar = async function(){
     if (!p || !['jefa','pasante'].includes(p.rol)) { s.textContent = 'Sin acceso'; s.classList.add('err'); return; }
     QUIEN = p.nombre || p.usuario || session.user.email || '';
     window.BOOT = await getData();
-    const sc = document.createElement('script'); sc.src = 'cob-app.js?v=11'; document.body.appendChild(sc);
+    const sc = document.createElement('script'); sc.src = 'cob-app.js?v=12'; document.body.appendChild(sc);
   } catch (e) { s.textContent = 'Error: ' + (e.message || e); s.classList.add('err'); }
 };
 })();

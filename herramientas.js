@@ -156,11 +156,11 @@ function verScript(c, h, abajo) {
 
 // Cobranzas por Vendedor hecho dentro de la app: guarda en la base de la app, no en el script.
 function verCobranzasApp(c, h) {
-  const src = 'cobranzas.html?v=11';
+  const src = 'cobranzas.html?v=12';
   c.append(el('div', { class: 'script-barra' },
     el('span', { class: 'fuente' }, 'Esta versión guarda en la base de la app. El script viejo sigue andando aparte.'),
     el('a', { href: src, target: '_blank', rel: 'noopener' }, el('button', { class: 'sec' }, 'Abrir en otra pestaña')),
     h?.url ? el('a', { href: h.url, target: '_blank', rel: 'noopener' }, el('button', { class: 'sec' }, 'Ver el script viejo')) : ''),
-    el('iframe', { class: 'script-marco', src, title: 'Cobranzas por Vendedor', allow: 'clipboard-write' }));
+    el('iframe', { class: 'script-marco app-marco', src, title: 'Cobranzas por Vendedor', allow: 'clipboard-write', scrolling: 'no' }));
   document.getElementById('app')?.classList.add('ancho');
 }
