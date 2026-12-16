@@ -138,7 +138,7 @@ function cargarScript(src){ return new Promise((ok, mal) => { const s = document
 async function autoImportar(){
   try {
     if (!window.XLSX) await cargarScript('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');
-    if (!window.COB) await cargarScript('cob-datos.js?v=24');
+    if (!window.COB) await cargarScript('cob-datos.js?v=25');
     await window.COB.autoImportar();
   } catch (e) { console.warn('auto', e); }
 }
@@ -174,6 +174,17 @@ async function getDatos(){
     if (k.indexOf('CL-') === 0) a.tel = telCL[k.slice(3)] || '';
     if (x.tel && !a.tel) a.tel = x.tel;
     asig[k] = a;
+  });
+  // Si un cliente asignado está dentro de un conjunto (según el maestro de clientes), su deuda viene en el conjunto: lo paso al conjunto
+  const conDeuda = {}; clientes.forEach(c => conDeuda[c.k] = true);
+  Object.keys(asig).forEach(k => {
+    if (k.indexOf('CL-') !== 0 || conDeuda[k]) return;
+    const m = porCod[k.slice(3)], cj = m && String(m.conj || '0');
+    if (!cj || cj === '0') return;
+    const kc = 'CJ-' + cj;
+    if (!conDeuda[kc] || asig[kc]) return;
+    asig[kc] = Object.assign({}, asig[k], { deCliente: k });
+    delete asig[k];
   });
   // Cambios que hiciste desde la app: agregados (los de "Hablar Vico") y pases entre vos, Gonzalo, Matías y el vendedor
   ORIG = {}; Object.keys(asig).forEach(k => ORIG[k] = asig[k].resp);
