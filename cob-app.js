@@ -34,9 +34,9 @@ const canWrite = ROLE === 'admin' || ROLE === 'vendedor';      // comentarios / 
 const canMati = ROLE === 'admin' || ROLE === 'mati';           // resultados de visitas
 let tab = 'ANDRES', sortBy = 'total', q = '', vFilt = 'todos', sVend = '';
 let CANC = BOOT.canc || [];
-const TABS = ADMIN ? [{k:'SEG',n:'Seguimiento'},{k:'REP',n:'Reporte'},{k:'MES',n:'Mensual'}].concat(VEND, [{k:'MATI',n:'Matías'},{k:'INCOB',n:'Incobrables'},{k:'RESP',n:'Respuestas'},{k:'REPA',n:'Repartidores'}]) : ROLE==='vendedor' ? VEND.filter(v=>v.k===USER.vendedor) : [{k:'MATI',n:'Matías'}];
+const TABS = ADMIN ? [{k:'SEG',n:'Seguimiento'},{k:'REP',n:'Reporte'},{k:'MES',n:'Mensual'}].concat(VEND, [{k:'MATI',n:'Matías'},{k:'RESP',n:'Respuestas'},{k:'REPA',n:'Repartidores'}]) : ROLE==='vendedor' ? VEND.filter(v=>v.k===USER.vendedor) : [{k:'MATI',n:'Matías'}];
 const INC_DAYS = BOOT.incDays, RISK_DAYS = BOOT.riskDays, VIEJA_DAYS = BOOT.viejaDays, NUEVA_DAYS = BOOT.nuevaDays;
-const isIncob = r => { const g = G[r.id]||{}; return g.incob==='si' || (g.incob!=='no' && r.d>=INC_DAYS); };
+const isIncob = r => false; // la solapa de incobrables se sacó: eso se decide en la reunión con Mati
 const isRisk = r => !isIncob(r) && r.d>=RISK_DAYS;
 
 
@@ -144,7 +144,7 @@ function novTags(r){
 function evalLine(r){
   const e = evalComp(r);
   if (e) return `<div class="ev ev-${e.k}"><b>${e.t}</b>${e.pagado>1?` · pagó ${fmt(e.pagado)}`:''} — ${e.q}</div>`;
-  if (isVieja(r) && !(G[r.id]||{}).estado) return `<div class="ev ev-sinfecha"><b>Vieja sin definir</b> — Definir: gestionar con fecha, mandar a Mati o pasar a incobrables.</div>`;
+  if (isVieja(r) && !(G[r.id]||{}).estado) return `<div class="ev ev-sinfecha"><b>Vieja sin definir</b> — Definir: gestionar con fecha o mandar a Mati.</div>`;
   return '';
 }
 
@@ -156,7 +156,7 @@ function lastResp(id){
 }
 function rowHTML(r,i){
   const g = G[r.id]||{};
-  const incBtn = ADMIN ? (tab==='INCOB'?`<button class="mini" data-inc="no" data-id="${r.id}">Devolver a ${vName(r.v)}</button>`:`<button class="mini" data-inc="si" data-id="${r.id}">Pasar a incobrables</button>`) : '';
+  const incBtn = '';
   return `<div class="row" data-id="${r.id}" data-e="${g.estado||''}">
     <div class="rk">${i+1}</div>
     <div class="cli"><div class="nm">${esc(r.n)}</div>
@@ -664,7 +664,7 @@ function compGroupsHTML(rs, conVend){
       <div class="msgbar"><button class="btn ghost" data-copyc="${g.k}" data-cv="${conVend?1:0}">Copiar lista</button><span class="ok" id="cc-${g.k}" hidden>Copiada</span></div>
     </section>`;}).join('')}
     ${sinDef.length?`<section class="grp" style="--g:var(--off)"><h3>Viejas sin definir<span>${sinDef.length} · ${fmt(sinDef.reduce((a,r)=>a+r.ve,0))} venc.</span></h3>
-      <div class="who">Más de ${VIEJA_DAYS} días y sin comentario: definir gestionar, Mati o incobrable</div>
+      <div class="who">Más de ${VIEJA_DAYS} días y sin comentario: definir gestionar o mandar a Mati</div>
       ${sinDef.slice(0,15).map(r=>`<div class="it"><div><div class="a">${esc(r.n)}</div><div class="b">${conVend?vName(r.v)+' · ':''}venc. ${fmt(r.ve)} · total ${fmt(r.s)}</div></div><div class="d">${r.d} días</div></div>`).join('')}
       ${sinDef.length>15?`<div class="b" style="font-size:12px;color:var(--ink-soft);padding-top:6px">y ${sinDef.length-15} más…</div>`:''}
     </section>`:''}</div>`;
@@ -752,7 +752,6 @@ function repHTML(){
       <div><span class="k">Deuda vencida</span><span class="v due">${fmt(T.ven||0)}</span></div>
       <div><span class="k">% vencido</span><span class="v">${T.tot?Math.round(T.ven/T.tot*100):0}%</span></div>
       <div><span class="k">Contra el corte anterior</span><span class="v ${T.cambio>1?'due':''}">${T.cambio>1?'+':T.cambio<-1?'−':''}${fmt(Math.abs(T.cambio||0))}</span></div>
-      <div><span class="k">Incobrables</span><span class="v">${fmt(T.inc||0)}</span></div>
     </div>
     <h2>Deuda por vendedor</h2>${repBarras(fs)}
     ${indicadoresHTML()}
