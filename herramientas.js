@@ -156,7 +156,7 @@ function verScript(c, h, abajo) {
 
 // Cobranzas por Vendedor hecho dentro de la app: guarda en la base de la app, no en el script.
 function verCobranzasApp(c, h) {
-  const src = 'cobranzas.html?v=21';
+  const src = 'cobranzas.html?v=22';
   c.append(el('div', { class: 'script-barra' },
     el('span', { class: 'fuente' }, 'Esta versión guarda en la base de la app. El script viejo sigue andando aparte.'),
     el('a', { href: src, target: '_blank', rel: 'noopener' }, el('button', { class: 'sec' }, 'Abrir en otra pestaña')),
@@ -165,13 +165,3 @@ function verCobranzasApp(c, h) {
   document.getElementById('app')?.classList.add('ancho');
 }
 
-// Mensajes de Cobranza hecho dentro de la app: lee la deuda de la app y guarda los "Enviado" en la base.
-function verMensajesApp(c, h) {
-  const src = 'mensajes.html?v=21';
-  c.append(el('div', { class: 'script-barra' },
-    el('span', { class: 'fuente' }, 'Esta versión usa la deuda de la app y guarda los enviados en la base. El script viejo sigue andando aparte.'),
-    el('a', { href: src, target: '_blank', rel: 'noopener' }, el('button', { class: 'sec' }, 'Abrir en otra pestaña')),
-    h?.url ? el('a', { href: h.url, target: '_blank', rel: 'noopener' }, el('button', { class: 'sec' }, 'Ver el script viejo')) : ''),
-    el('iframe', { class: 'script-marco app-marco', src, title: 'Mensajes de Cobranza', allow: 'clipboard-write', scrolling: 'no' }));
-  document.getElementById('app')?.classList.add('ancho');
-}
