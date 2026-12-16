@@ -239,6 +239,26 @@ async function importarDeuda(file){
   log(msg);
   return msg;
 }
+// Igual que el script de Mensajes de Cobranza: días de visita y ciclo de cada ruta.
+function leerRutas(rows, vend){
+  const VN = { 9: 'Supervisor' }; vend.forEach(v => { if (v.cent != null) VN[v.cent] = v.n; });
+  const rutas = {};
+  for (let i = 2; i < rows.length; i++) {
+    const r = rows[i]; if (r[3] === '' || r[3] == null) continue;
+    const code = parseInt(r[3], 10); if (isNaN(code)) continue;
+    let dias = []; for (let d = 0; d < 6; d++) if (String(r[5 + d]).trim().toUpperCase() === 'X') dias.push(d + 1);
+    const v = code >= 100 ? Math.floor(code / 100) : 9;
+    const mid = Math.floor(code / 10) % 10;
+    let ciclo = 2, slot = (mid === 0 || mid === 1) ? mid : 0;
+    if (code === 99) { dias = []; ciclo = 1; slot = 0; }
+    else if (code === 120) { ciclo = 1; slot = 0; }
+    else if ([103, 113, 123].indexOf(code) >= 0) { ciclo = 3; slot = { 103: 0, 113: 1, 123: 2 }[code]; }
+    else if (code === 723) { ciclo = 3; slot = 2; }
+    else if ([501, 503, 504, 505, 517].indexOf(code) >= 0) { ciclo = 1; slot = 0; }
+    rutas[code] = { desc: String(r[4]).split(/\s+/).join(' ').trim(), dias, ciclo, slot, vend: VN[v] || 'Supervisor' };
+  }
+  return rutas;
+}
 async function importarMaestro(file){
   const wb = await leerLibro(file);
   const cl = hojaA1(wb, 'Clientes'); if (!cl) throw new Error('El maestro no tiene la hoja "Clientes".');
@@ -260,6 +280,9 @@ async function importarMaestro(file){
   chk(await sb.from('cob_maestro').delete().gte('cod', -2147483648));
   await enLotes('cob_maestro', Object.values(unicos).map(m => ({ cod: m.cod, m })));
   await setCfg('ULTIMO_MAESTRO', file.name);
+  // Rutas de venta (días de visita de cada ruta), para Mensajes de Cobranza
+  const rv = hojaA1(wb, 'Rutas de Venta');
+  if (rv) { const rutas = leerRutas(rv, await vendedores()); if (Object.keys(rutas).length) await setCfg('RUTAS', JSON.stringify(rutas)); }
   log('Maestro actualizado: ' + file.name + ' (' + filas.length + ' clientes)');
   return 'Maestro cargado (' + Object.keys(unicos).length + ' clientes). Se usa desde la próxima importación de deuda.';
 }
@@ -290,14 +313,21 @@ async function autoImportar(){
   const c = await cfg();
   if (c.AUTO_LOCK && Date.now() - Date.parse(c.AUTO_LOCK) < 3 * 60e3) return [];
   const ult = t => r.data.find(x => x.tipo === t);
-  const pend = ['maestro', 'deuda'].map(ult).filter(x => x && x.id > (+c['AUTO_' + x.tipo.toUpperCase() + '_ID'] || 0));
+  const pend = ['asig', 'maestro', 'deuda'].map(ult).filter(x => x && x.id > (+c['AUTO_' + x.tipo.toUpperCase() + '_ID'] || 0));
   if (!pend.length) return [];
   await setCfg('AUTO_LOCK', new Date().toISOString());
   const msgs = [];
   try {
     for (const x of pend) {
       const nombre = String(x.nombre).split('|')[0];
-      if (!(x.tipo === 'deuda' && c.ULTIMO_ARCHIVO === nombre)) {
+      if (x.tipo === 'asig') {
+        try {
+          const b = chk(await sb.from('cob_archivos').select('b64').eq('id', x.id).single());
+          const txt = new TextDecoder('utf-8').decode(Uint8Array.from(atob(b.b64), ch => ch.charCodeAt(0)));
+          JSON.parse(txt);
+          await setCfg('MSG_ASIG', txt);
+        } catch (err) { await log('Asignaciones de Mensajes: no pude leer el archivo (' + (err.message || err) + ')'); }
+      } else if (!(x.tipo === 'deuda' && c.ULTIMO_ARCHIVO === nombre)) {
         const b = chk(await sb.from('cob_archivos').select('b64').eq('id', x.id).single());
         const f = b64aFile(b.b64, nombre);
         try {
@@ -324,7 +354,7 @@ window.cobArrancar = async function(){
     if (!p || !['jefa','pasante'].includes(p.rol)) { s.textContent = 'Sin acceso'; s.classList.add('err'); return; }
     QUIEN = p.nombre || p.usuario || session.user.email || '';
     window.BOOT = await getData();
-    const sc = document.createElement('script'); sc.src = 'cob-app.js?v=20'; document.body.appendChild(sc);
+    const sc = document.createElement('script'); sc.src = 'cob-app.js?v=21'; document.body.appendChild(sc);
   } catch (e) { s.textContent = 'Error: ' + (e.message || e); s.classList.add('err'); }
 };
 })();

@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mensajes de Cobranza</title>
+<base target="_blank">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400&display=swap">
+<style>
+/* Layout: bandeja de salida — elegir día, elegir destinatario (vendedores / clientes / Gonzalo / Matías), cada mensaje listo para copiar o abrir en WhatsApp y marcar enviado */
+:root{
+  --bg:#F1F3F2; --panel:#FFFFFF; --ink:#17223B; --muted:#5D6577; --line:#DADFE3; --soft:#E9ECEE;
+  --navy:#1F3A68; --wa:#1E7F5C; --wa-soft:#DDF1E8; --warn:#9C6400; --warn-soft:#FBEFD6; --bad:#B23A2E; --bad-soft:#F8E1DD; --msg:#F6F8F7;
+  --f-display:"Fraunces",Georgia,serif; --f-body:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif; --f-mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#121722; --panel:#1A2130; --ink:#E6E9EF; --muted:#9AA3B5; --line:#2D3648; --soft:#232B3B;
+  --navy:#8FB0E8; --wa:#5CCB9F; --wa-soft:#173328; --warn:#E5B04F; --warn-soft:#3A2E14; --bad:#EE7F72; --bad-soft:#3D1F1C; --msg:#151B27; color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:14px;line-height:1.45}
+.wrap{max-width:1100px;margin:0 auto;padding-inline:16px;padding-block:20px 60px}
+h1{font-family:var(--f-display);font-weight:600;font-size:1.85rem;margin:0;text-wrap:balance}
+h2{font-family:var(--f-display);font-weight:600;font-size:1.2rem;margin:0;text-wrap:balance}
+h3{font-size:1rem;margin:0;font-weight:600}
+.sub{color:var(--muted);font-size:.84rem}
+header.top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:12px;margin-bottom:14px}
+.chips{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px}
+.chip{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:8px;padding:6px 10px;font:inherit;font-size:.82rem;cursor:pointer;white-space:nowrap;text-align:center;min-width:62px}
+.chip small{display:block;color:var(--muted);font-size:.7rem}
+.chip[aria-pressed="true"]{background:var(--navy);border-color:var(--navy);color:var(--bg)}
+.chip[aria-pressed="true"] small{color:var(--bg);opacity:.85}
+.chip.today{border-color:var(--wa)}
+nav.seg{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}
+nav.seg button{flex:1 1 180px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:10px;padding:10px 12px;font:inherit;cursor:pointer;text-align:left;display:grid;gap:2px}
+nav.seg button b{font-size:.95rem}
+nav.seg button span{font-size:.78rem;color:var(--muted)}
+nav.seg button[aria-selected="true"]{border-color:var(--navy);box-shadow:inset 0 0 0 1px var(--navy)}
+.prog{height:6px;border-radius:3px;background:var(--soft);overflow:hidden;margin-top:4px}
+.prog i{display:block;height:100%;background:var(--wa)}
+button:focus-visible,a:focus-visible{outline:2px solid var(--wa);outline-offset:2px}
+.list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,480px),1fr));gap:14px;align-items:start}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;min-width:0;display:grid}
+.card.sent{border-color:var(--wa)}
+.card .hd{display:flex;justify-content:space-between;gap:10px;padding:12px 14px 8px;flex-wrap:wrap;align-items:flex-start}
+.card .to{min-width:0}
+.card .to .tel{font-family:var(--f-mono);font-size:.8rem;color:var(--muted);user-select:all}
+.card .amt{text-align:right;font-variant-numeric:tabular-nums}
+.card .amt b{font-family:var(--f-display);font-size:1.1rem}
+.msg{margin:0 14px;background:var(--msg);border:1px solid var(--soft);border-radius:10px;padding:10px 12px;white-space:pre-wrap;font-size:.85rem;line-height:1.5;max-height:320px;overflow:auto;overflow-wrap:anywhere}
+.ft{display:flex;gap:8px;align-items:center;padding:10px 14px 12px;flex-wrap:wrap}
+.btn{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:7px;padding:6px 12px;font:inherit;font-size:.82rem;cursor:pointer;white-space:nowrap;text-decoration:none;display:inline-block}
+.btn:hover{border-color:var(--navy)}
+.btn.copy{background:var(--navy);border-color:var(--navy);color:var(--bg)}
+.btn.wa{background:var(--wa-soft);border-color:var(--wa);color:var(--wa);font-weight:600}
+.btn.done{background:var(--wa);border-color:var(--wa);color:var(--bg)}
+.btn[disabled]{opacity:.6;cursor:wait}
+.pill{display:inline-block;border-radius:999px;padding:1px 8px;font-size:.72rem;font-weight:600;line-height:1.5;white-space:nowrap}
+.p-wa{background:var(--wa-soft);color:var(--wa)} .p-warn{background:var(--warn-soft);color:var(--warn)} .p-bad{background:var(--bad-soft);color:var(--bad)} .p-mut{background:var(--soft);color:var(--muted)}
+.tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.bar{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;margin:6px 0 12px}
+.empty{background:var(--panel);border:1px dashed var(--line);border-radius:12px;padding:18px;color:var(--muted)}
+.note{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:.84rem;color:var(--muted);margin-bottom:12px}
+.err{background:var(--bad-soft);border:1px solid var(--bad);color:var(--ink);border-radius:10px;padding:12px 14px}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:8px;font-size:.85rem;z-index:30}
+details{margin-top:16px} details summary{cursor:pointer;color:var(--muted)}
+@media (max-width:560px){h1{font-size:1.5rem}}
+</style>
+<script>if (window.self !== window.top) { document.documentElement.classList.add('embebido'); document.documentElement.setAttribute('data-theme','light'); }</script>
+<style>
+/* Dentro de la app de administración: mismos colores, fuente y fondo que la app */
+html.embebido{
+  --bg:#f1f4fa; --panel:#ffffff; --ink:#0f1b33; --muted:#5b6780; --line:#d8deec; --navy:#14306f;
+  --f-display:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; --f-body:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+}
+html.embebido body{overflow:hidden}
+html.embebido .wrap{max-width:none;padding:0 0 24px}
+html.embebido header.top h1{display:none}
+html.embebido header.top{margin-bottom:6px}
+html.embebido h2{font-weight:700;font-size:18px}
+html.embebido .toast{bottom:auto;top:60px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div><div class="sub">FitNut SAS · Cuentas corrientes</div><h1>Mensajes de Cobranza</h1></div>
+    <div class="sub" id="info">Cargando la deuda del día…</div>
+  </header>
+  <div id="days"></div>
+  <nav class="seg" id="seg" role="tablist"></nav>
+  <main id="view"><div class="empty">Leyendo la deuda del día de la app. Puede tardar unos segundos.</div></main>
+</div>
+<div id="toast" class="toast" hidden></div>
+
+<script>
+window.onerror=function(m,s,l,c){ document.getElementById('view').innerHTML='<div class="err"><b>Error en la página:</b> '+m+' (línea '+l+':'+c+')</div>'; };
+</script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="config.js"></script>
+<script src="cob-datos.js?v=21"></script>
+<script src="msg-datos.js?v=21"></script>
+<script>
+let D = null;
+const DOW=['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'], DOWL=['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
+const VEND=['Javier','Vir','Andrés','Germán','Brenda','Gabi','Tomás'];
+const fmt=n=>'$ '+Math.round(n).toLocaleString('es-AR');
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ymd=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const parse=s=>{const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
+const addDays=(d,n)=>new Date(d.getFullYear(),d.getMonth(),d.getDate()+n);
+const monday=d=>addDays(d,-((d.getDay()+6)%7));
+const fmtD=d=>DOW[d.getDay()]+' '+d.getDate()+'/'+(d.getMonth()+1);
+const mod=(a,n)=>((a%n)+n)%n;
+const TODAY=(()=>{const t=new Date();return new Date(t.getFullYear(),t.getMonth(),t.getDate())})();
+const cap=s=>String(s||'').toLowerCase().replace(/(^|[\s.\-\/(])(\p{L})/gu,(m,a,b)=>a+b.toUpperCase());
+let CORTE=null;
+let sel = TODAY.getDay()===0?addDays(TODAY,1):TODAY;
+let tab = 'vend';
+let SENT = {};
+try{ const t=localStorage.getItem('msgcob_tab'); if(t) tab=t; }catch(_){}
+
+/* WhatsApp: número argentino a formato internacional (549 + área + número) */
+function waNum(tel){
+  const first=String(tel||'').split('/')[0]; let d=first.replace(/\D/g,'');
+  if(!d) return '';
+  if(d.startsWith('549') && d.length===13) return d;
+  if(d.startsWith('54') && d.length===12) return '549'+d.slice(2);
+  if(d.startsWith('0')) d=d.slice(1);
+  if(d.length===10) return '549'+d;
+  if(d.length===9 && d.startsWith('15')) return '549351'+d.slice(2); // celular de Córdoba capital anotado con 15
+  return '';
+}
+// (sin template literal: HtmlService corta las barras dobles dentro de `...`)
+function waLink(tel, text){ return 'https:' + '/' + '/wa.me/' + waNum(tel) + '?text=' + encodeURIComponent(text); }
+
+/* visitas */
+function weekIdx(d,ref){return Math.round((monday(d)-monday(parse(ref)))/(7*864e5))}
+function visita(ruta,d){const r=D.rutas[ruta]; if(!r||!r.dias.length||!r.dias.includes(d.getDay())) return false; if(r.ciclo===1) return true;
+  const ref=(r.ciclo===3||r.vend==='Javier')?D.cfg.refJavierNorte:D.cfg.refSemana1; return mod(weekIdx(d,ref),r.ciclo)===r.slot;}
+const asig=c=>D.asig[c.k]||null;
+const nombre=c=>{const f=c.pts.length===1?c.pts[0].fan:''; return f && f.toUpperCase()!==c.nom.toUpperCase()?`${c.nom} (${f})`:c.nom;};
+
+/* ---- mensajes ---- */
+function msgVendedor(v, items, d){
+  const sigue=x=>{const a=asig(x.c); return !a || a.sigueVend;}; const propios=items.filter(sigue), adm=items.filter(x=>!sigue(x));
+  const tot=items.reduce((s,x)=>s+x.c.venc,0);
+  let t=`Hola ${v}! 👋 Hoy ${DOWL[d.getDay()]} ${d.getDate()}/${d.getMonth()+1} visitás estos clientes con deuda VENCIDA. Por favor cobrar:\n`;
+  for(const {c,p} of propios) t+=`\n• ${c.nom}${c.t==='CJ'&&p.fan?' – suc. '+p.fan:''}: ${fmt(c.venc)} vencido (${c.ant} días)${c.saldo-c.venc>1?' · saldo total '+fmt(c.saldo):''}`;
+  if(adm.length){ t+=`\n\nEstos los está hablando administración, pero si te entregan pago recibilo:`; for(const {c,p} of adm) t+=`\n• ${c.nom}${c.t==='CJ'&&p.fan?' – suc. '+p.fan:''}: ${fmt(c.venc)} vencido`; }
+  t+=`\n\nTotal vencido de tu ruta hoy: ${fmt(tot)}.\nAvisame de cada uno: cuánto cobraste, fecha de compromiso o qué te dijo. ¡Gracias!`;
+  return t;
+}
+function msgCliente(c, a){
+  const ct=(a&&a.nota||'').match(/Contacto:\s*([^\s,.;]+)/i);
+  const saludo = ct ? cap(ct[1]) : c.pts.length===1 && c.pts[0].fan ? cap(c.pts[0].fan) : cap(c.nom);
+  let t=`Hola ${saludo}! Te escribimos de FitNut por la cuenta corriente${ct?' de '+cap(c.nom):''}.\nAl ${CORTE.getDate()}/${CORTE.getMonth()+1} el estado es:\n`;
+  t+=`\n• Saldo total: ${fmt(c.saldo)}`;
+  if(c.venc>0) t+=`\n• Vencido: ${fmt(c.venc)}${c.ant>0?' (la deuda más antigua tiene '+c.ant+' días)':''}`;
+  else t+=`\n• No tenés deuda vencida 👍`;
+  if(c.t==='CJ' && c.pts.length>1) t+=`\n(Incluye todas tus sucursales.)`;
+  t+= c.venc>0 ? `\n\n¿Nos confirmás cuándo podés regularizar lo vencido? Si ya pagaste, mandanos el comprobante así lo imputamos. ¡Gracias!` : `\n\nTe lo pasamos como recordatorio para que no se venza. Si ya pagaste, mandanos el comprobante. ¡Gracias!`;
+  return t;
+}
+function msgManual(a){
+  const m=a.manual||{};
+  return `Hola ${cap(a.nom)}! Te escribimos de FitNut.\nTenemos pendiente de pago ${m.detalle||'un comprobante'} por $ ${(m.monto||0).toLocaleString('es-AR',{minimumFractionDigits:2,maximumFractionDigits:2})}.\n\n¿Nos confirmás cuándo podés abonarlo? Si ya pagaste, mandanos el comprobante así lo imputamos. ¡Gracias!`;
+}
+function msgGrupo(nombreGrupo, items){
+  const tot=items.reduce((s,c)=>s+c.saldo,0), venc=items.reduce((s,c)=>s+c.venc,0);
+  let t=`Hola ${nombreGrupo}! Te paso el estado de las cuentas que manejás al ${CORTE.getDate()}/${CORTE.getMonth()+1}:\n`;
+  for(const c of items) t+=`\n• ${cap(c.nom)}: saldo ${fmt(c.saldo)}${c.venc>0?' · vencido '+fmt(c.venc)+' ('+c.ant+' días)':' · sin vencido'}`;
+  t+=`\n\nTotal: ${fmt(tot)}${venc>0?' · vencido '+fmt(venc):''}.\n¿Me confirmás cuándo se regulariza lo vencido? Si ya pagaron, pasame los comprobantes. ¡Gracias!`;
+  return t;
+}
+function msgResp(r, items){
+  const conV=items.filter(x=>x.c.venc>0), sinV=items.filter(x=>x.c.venc<=0);
+  let t=`Hola ${r==='Gonzalo'?'Gonza':r==='Matías'?'Mati':r}! Te paso los clientes que te toca hablar por cuenta corriente (datos al ${CORTE.getDate()}/${CORTE.getMonth()+1}):\n`;
+  for(const {c,a} of conV) t+=`\n• ${c.nom}: ${fmt(c.venc)} vencido (${c.ant} días) · saldo ${fmt(c.saldo)}${a.nota?' · '+a.nota:''}`;
+  if(sinV.length){ t+=`\n\nCon saldo pero sin vencido (solo seguimiento):`; for(const {c} of sinV) t+=`\n• ${c.nom}: saldo ${fmt(c.saldo)}`; }
+  t+=`\n\nTotal vencido: ${fmt(conV.reduce((s,x)=>s+x.c.venc,0))}.\nAvisame de cada uno: cobrado (monto), fecha de compromiso o qué te dijeron. ¡Gracias!`;
+  return t;
+}
+
+/* ---- armado por solapa ---- */
+function cardsVend(d){
+  const by={};
+  for(const c of D.clientes){ if(c.venc<=0) continue;
+    for(const p of c.pts){ if(visita(p.ruta,d)){ const v=D.rutas[p.ruta].vend; if(!VEND.includes(v)) continue; (by[v] ||= new Map()); if(!by[v].has(c.k)) by[v].set(c.k,{c,p}); } } }
+  return VEND.filter(v=>by[v]).map(v=>{ const items=[...by[v].values()].sort((a,b)=>b.c.venc*(1+b.c.ant/60)-a.c.venc*(1+a.c.ant/60));
+    const tot=items.reduce((s,x)=>s+x.c.venc,0);
+    return {id:`v_${ymd(d)}_${v}`, to:v, tel:D.tels[v]||'', sub:`${items.length} clientes con vencido en su ruta`, amt:tot, amtL:'vencido a cobrar', tags:items.some(x=>x.c.ant>90)?[['p-bad',items.filter(x=>x.c.ant>90).length+' con más de 90 días']]:[], text:msgVendedor(v,items,d)}; });
+}
+function clientesDe(r){
+  return Object.entries(D.asig).filter(([k,a])=>a.resp===r||(a.tambien||[]).includes(r)).map(([k,a])=>({k,a,c:D.clientes.find(c=>c.k===k)}));
+}
+function cardsVictoria(){
+  const all=clientesDe('Victoria'); const cards=[]; const sinDeuda=[];
+  const grupos={};
+  for(const x of all){ const m=(x.a.nota||'').match(/^Cuenta (?:propia )?de (.+)$/i); if(m){ (grupos[m[1]] ||= []).push(x); } }
+  const enGrupo=new Set(Object.values(grupos).flat().map(x=>x.k));
+  for(const [g,xs] of Object.entries(grupos)){
+    const con=xs.filter(x=>x.c); const titular=xs.find(x=>/propia/i.test(x.a.nota||''));
+    if(!con.length){ xs.forEach(x=>sinDeuda.push(x)); continue; }
+    const items=con.map(x=>x.c), venc=items.reduce((s,c)=>s+c.venc,0);
+    cards.push({id:'c_grupo_'+g, to:g, tel:titular?.a.tel||'', sub:`${items.length} cuentas con saldo de ${xs.length} que maneja`, amt:venc, amtL:'vencido', saldo:items.reduce((s,c)=>s+c.saldo,0), venc, tags:[['p-mut','Grupo: '+xs.length+' cuentas']], text:msgGrupo(g.split(' ')[0],items), semanal:true});
+  }
+  for(const x of all){ if(enGrupo.has(x.k)) continue;
+    if(!x.c && x.a.manual){ const m=x.a.manual, tags=[['p-warn','Fuera de cta. cte.']]; if(x.a.accion) tags.push(['p-warn',x.a.accion]); if(x.a.nota) tags.push(['p-mut',x.a.nota]);
+      cards.push({id:'c_'+x.k, to:x.a.nom, tel:x.a.tel||'', sub:m.detalle||'Deuda cargada a mano', amt:m.monto, amtL:'a cobrar', saldo:m.monto, venc:m.monto, tags, text:msgManual(x.a), semanal:true}); continue; }
+    if(!x.c){ sinDeuda.push(x); continue; }
+    const c=x.c; const tel=[...new Set(c.pts.map(p=>p.tel).filter(Boolean))].join(' / ');
+    const tags=[]; if(x.a.accion) tags.push(['p-warn', x.a.accion]); if(x.a.sigueVend) tags.push(['p-mut', c.vend+' también lo cobra']); if(x.a.nota) tags.push([/IR/.test(x.a.nota)?'p-warn':'p-mut', x.a.nota]); if(c.ant>90&&c.venc>0) tags.push(['p-bad',c.ant+' días']);
+    cards.push({id:'c_'+c.k, to:nombre(c), tel, sub:`${c.t} ${c.cod} · vendedor ${c.vend}`, amt:c.venc, amtL:'vencido', saldo:c.saldo, venc:c.venc, tags, text:msgCliente(c,x.a), semanal:true});
+  }
+  cards.sort((a,b)=>(b.venc>0)-(a.venc>0) || b.venc-a.venc || b.saldo-a.saldo);
+  return {cards, sinDeuda};
+}
+function cardResp(r, d){
+  const xs=clientesDe(r).filter(x=>x.c).sort((a,b)=>b.c.venc-a.c.venc);
+  const sin=clientesDe(r).filter(x=>!x.c);
+  if(!xs.length) return {cards:[], sinDeuda:sin};
+  const venc=xs.reduce((s,x)=>s+x.c.venc,0);
+  return {cards:[{id:`r_${ymd(d)}_${r}`, to:r, tel:D.tels[r]||'', sub:`${xs.length} clientes con saldo`, amt:venc, amtL:'vencido', tags:[], text:msgResp(r,xs)}], sinDeuda:sin};
+}
+
+/* ---- enviado (compartido en el servidor) ---- */
+function sentInfo(card){ const s=SENT[card.id]; if(!s) return null;
+  if(card.semanal){ const dias=Math.round((TODAY-parse(s.fecha))/864e5); if(dias>=7) return null; } return s; }
+function toggleSent(id, card, btn){
+  const val = sentInfo(card) ? null : {fecha:ymd(TODAY)};
+  if(val) SENT[id]={...val, por:D.yo}; else delete SENT[id]; render();
+  google.script.run.withSuccessHandler(e=>{ SENT=e; render(); })
+    .withFailureHandler(err=>{ toast('No se pudo guardar: '+err.message); }).marcarEnviado(id, val);
+}
+function who(s){ if(!s.por) return ''; if(D.yo && s.por===D.yo) return ' por vos'; return ' por '+s.por.split('@')[0]; }
+
+/* ---- render ---- */
+function renderCards(cards){
+  return `<div class="list">${cards.map(c=>{ const s=sentInfo(c);
+    return `<article class="card ${s?'sent':''}"><div class="hd"><div class="to"><h3>${esc(c.to)}</h3>${c.tel?`<div class="tel">${esc(c.tel)}</div>`:''}<div class="sub">${esc(c.sub)}</div>
+      ${c.tags.length?`<div class="tags">${c.tags.map(t=>`<span class="pill ${t[0]}">${esc(t[1])}</span>`).join('')}</div>`:''}</div>
+      <div class="amt"><b>${fmt(c.amt)}</b><div class="sub">${c.amtL}${c.saldo!=null&&c.saldo!==c.amt?' · saldo '+fmt(c.saldo):''}</div></div></div>
+      <div class="msg" id="m_${esc(c.id)}">${esc(c.text)}</div>
+      <div class="ft"><a class="btn wa" href="${esc(waLink(c.tel,c.text))}" target="_blank" rel="noopener" title="${waNum(c.tel)?'Abre el chat con el mensaje escrito':'Sin celular cargado: WhatsApp te deja elegir el contacto'}">Abrir en WhatsApp</a>
+      <button class="btn copy" data-copy="${esc(c.id)}">Copiar mensaje</button>
+      <button class="btn ${s?'done':''}" data-sent="${esc(c.id)}">${s?'✓ Enviado':'Marcar enviado'}</button>
+      ${s?`<span class="sub">${fmtD(parse(s.fecha))}${who(s)}</span>`:''}</div></article>`; }).join('')}</div>`;
+}
+let CARDS={};
+function render(){
+  document.getElementById('info').innerHTML=`Deuda al <b>${fmtD(CORTE)}</b> ${D.asigAl?' · asignaciones al '+fmtD(parse(D.asigAl)):''} · <a href="#" data-reload="1" target="_self">actualizar</a>`;
+  let h=''; const m=monday(TODAY);
+  for(let i=0;i<14;i++){ const x=addDays(m,i); if(x.getDay()===0) continue; const on=ymd(x)===ymd(sel);
+    h+=`<button class="chip ${ymd(x)===ymd(TODAY)?'today':''}" aria-pressed="${on}" data-day="${ymd(x)}">${DOW[x.getDay()]}<small>${x.getDate()}/${x.getMonth()+1}${ymd(x)===ymd(TODAY)?' · hoy':''}</small></button>`; }
+  document.getElementById('days').innerHTML=`<div class="chips" role="group" aria-label="Día">${h}</div>`;
+  const V=cardsVend(sel), Vi=cardsVictoria(), G=cardResp('Gonzalo',sel), M=cardResp('Matías',sel);
+  const sets={vend:V, vic:Vi.cards, gon:G.cards, mat:M.cards};
+  CARDS={}; Object.values(sets).flat().forEach(c=>CARDS[c.id]=c);
+  const cnt=k=>{ const cs=sets[k]; const n=cs.filter(c=>sentInfo(c)).length; return {n, t:cs.length}; };
+  const segs=[['vend','Vendedores','ruta del día'],['vic','Mis clientes','para mandar yo'],['gon','Gonzalo',''],['mat','Matías','']];
+  document.getElementById('seg').innerHTML=segs.map(([k,l,s])=>{ const c=cnt(k); return `<button role="tab" data-tab="${k}" aria-selected="${tab===k}"><b>${l}</b><span>${c.n} de ${c.t} enviados${s?' · '+s:''}</span><div class="prog"><i style="width:${c.t?100*c.n/c.t:0}%"></i></div></button>`; }).join('');
+  let html='';
+  const viejo = Math.round((TODAY-CORTE)/864e5);
+  if(viejo>=2) html+=`<div class="note" style="border-color:var(--warn)"><b style="color:var(--warn)">Ojo:</b> la deuda es del ${fmtD(CORTE)} (hace ${viejo} días). Falta subir el Excel de hoy a la carpeta “por prioridad diario”.</div>`;
+  if(tab==='vend'){
+    html+=`<div class="bar"><h2>Mensajes a vendedores · ${DOWL[sel.getDay()]} ${sel.getDate()}/${sel.getMonth()+1}</h2><span class="sub">Clientes con deuda vencida que visita cada vendedor ese día</span></div>`+(V.length?renderCards(V):`<div class="empty">Ningún vendedor visita clientes con deuda vencida este día.</div>`);
+  } else if(tab==='vic'){
+    const pend=Vi.cards.filter(c=>!sentInfo(c));
+    html+=`<div class="bar"><h2>Clientes que hablo yo</h2><span class="sub">${Vi.cards.length} mensajes · ${pend.length} pendientes esta semana</span></div>
+      <div class="note">Cada mensaje va directo al cliente. Al marcarlo enviado queda tildado por 7 días; después vuelve a aparecer como pendiente. Las cuentas de Pablo del Río van en un solo mensaje para él.</div>`
+      +renderCards(Vi.cards)
+      +(Vi.sinDeuda.length?`<details><summary>${Vi.sinDeuda.length} clientes de la lista sin deuda en este corte</summary><p class="sub">${Vi.sinDeuda.map(x=>esc(x.a.nom)).join(' · ')}</p></details>`:'');
+  } else {
+    const R = tab==='gon'?G:M, nm = tab==='gon'?'Gonzalo':'Matías';
+    html+=`<div class="bar"><h2>Mensaje para ${nm}</h2><span class="sub">Lista de clientes que tiene que hablar, con vencido y notas</span></div>`
+      +(R.cards.length?renderCards(R.cards):`<div class="empty">${nm} no tiene clientes con saldo en este corte.</div>`)
+      +(R.sinDeuda.length?`<details open><summary>${R.sinDeuda.length} clientes asignados sin deuda en este corte</summary><p class="sub">${R.sinDeuda.map(x=>esc(x.a.nom)+(x.a.nota?' ('+esc(x.a.nota)+')':'')).join(' · ')}</p></details>`:'');
+  }
+  html+=`<p class="sub" style="margin-top:24px">Archivos: ${D.archivos.map(esc).join(' · ')}</p>`;
+  document.getElementById('view').innerHTML=html;
+}
+function toast(m){const t=document.getElementById('toast');t.textContent=m;t.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>t.hidden=true,2200)}
+document.addEventListener('click',async e=>{
+  const b=e.target.closest('[data-day],[data-tab],[data-copy],[data-sent],[data-reload]'); if(!b) return;
+  if(b.dataset.reload){ e.preventDefault(); cargar(true); return; }
+  if(b.dataset.day){ sel=parse(b.dataset.day); render(); }
+  else if(b.dataset.tab){ tab=b.dataset.tab; try{localStorage.setItem('msgcob_tab',tab)}catch(_){} render(); }
+  else if(b.dataset.copy){ const c=CARDS[b.dataset.copy];
+    try{ await navigator.clipboard.writeText(c.text); toast('Mensaje copiado'); }
+    catch(_){ const el=document.getElementById('m_'+c.id); const r=document.createRange(); r.selectNodeContents(el); const s=getSelection(); s.removeAllRanges(); s.addRange(r); toast('Texto seleccionado: Ctrl+C para copiar'); } }
+  else if(b.dataset.sent){ toggleSent(b.dataset.sent, CARDS[b.dataset.sent], b); }
+});
+function cargar(forzar){
+  const t0=Date.now(); const info=document.getElementById('info');
+  const tick=setInterval(()=>{ info.textContent='Pidiendo los datos… '+Math.round((Date.now()-t0)/1000)+' s'; },1000);
+  info.textContent='Pidiendo los datos…';
+  google.script.run.withSuccessHandler(d=>{ clearInterval(tick);
+      try{ D=d; CORTE=parse(d.corte); SENT=d.envios||{}; render(); }
+      catch(e){ document.getElementById('view').innerHTML=`<div class="err"><b>Error al mostrar:</b> ${esc(e.message)}</div>`; } })
+    .withFailureHandler(err=>{ clearInterval(tick); info.textContent='';
+      document.getElementById('view').innerHTML=`<div class="err"><b>No pude leer los datos.</b><br>${esc(err.message)}</div>`; })
+    .getDatos(!!forzar);
+}
+cargar(false);
+if (window.self !== window.top) {
+  const avisar = () => { try { const f = window.frameElement; if (f) f.style.height = (document.documentElement.scrollHeight + 4) + 'px'; } catch(e){} };
+  new ResizeObserver(avisar).observe(document.body); window.addEventListener('load', avisar); setInterval(avisar, 1500);
+}
+</script>
+</body>
+</html>
