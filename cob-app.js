@@ -1153,17 +1153,17 @@ function repSimpleHTML(){
   const canc = cancDelMes(mes).filas;
   const gs = GESTORES.map(gx=>{
     const rs = DATA.filter(r=>gx.est.includes((G[r.id]||{}).estado));
-    const tot = rs.reduce((a,r)=>a+r.s,0), ven = rs.reduce((a,r)=>a+r.ve,0);
-    const mov = rs.filter(r=>r.sAnt!=null && !isNueva(r)).reduce((a,r)=>a+(r.s-r.sAnt),0);
+    const tot = rs.reduce((a,r)=>a+Math.max(r.s,0),0), ven = rs.reduce((a,r)=>a+Math.min(Math.max(r.ve,0),Math.max(r.s,0)),0);
+    const mov = tot ? Math.round(rs.reduce((a,r)=>a+Math.max(r.s,0)*(r.d||0),0)/tot) : 0;
     const cc = canc.filter(x=>gx.est.includes(x.e));
     return {gx, cli:rs.length, tot, ven, mov, ccN:cc.length, ccS:cc.reduce((a,x)=>a+x.s,0)}; });
   const gmax = Math.max(1, ...gs.map(g=>g.tot));
   const gest = `<h2>Avance de Vico, Gon y Mati</h2>
-    <div class="list rep-tab rs-tab"><table><thead><tr><th>A cargo de</th><th>Deuda a cargo (vencida en oscuro)</th><th>Contra el corte anterior</th><th>Cobradas en el mes</th><th>% vencido</th></tr></thead><tbody>
+    <div class="list rep-tab rs-tab"><table><thead><tr><th>A cargo de</th><th>Deuda a cargo (vencida en oscuro)</th><th>Cobradas en el mes</th><th>Antigüedad promedio</th><th>% vencido</th></tr></thead><tbody>
     ${gs.map(g=>`<tr><td><span class="vchip" style="background:${g.gx.c}">${g.gx.n}</span></td>
       <td class="rs-bars"><span class="rs-b rs-g" style="width:${g.tot/gmax*100}%;--g:${g.gx.c}"><span style="width:${pct(g.ven,g.tot)}%;background:${g.gx.c}"></span></span><small>${fmtM(g.tot)} · ${g.cli} clientes</small></td>
-      <td class="${g.mov>1?'due':g.mov<-1?'ok':''}">${signo(g.mov)}${fmtM(Math.abs(g.mov))}</td>
       <td class="${g.ccN?'ok':''}">${g.ccN?g.ccN+' · '+fmtM(g.ccS):'—'}<small>cuentas que quedaron en cero</small></td>
+      <td class="${g.mov>90?'due':''}">${g.mov} días</td>
       <td class="${pct(g.ven,g.tot)>80?'due':''}">${pct(g.ven,g.tot)}%</td></tr>`).join('')}
     </tbody></table></div>
     <p class="vhint">Cuenta los clientes con comentario "Hablar Vico", "Hablar Gon", "Ir Mati" o "Es de Mati".</p>`;
