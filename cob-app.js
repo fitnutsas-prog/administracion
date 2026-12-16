@@ -707,7 +707,7 @@ function segHTML(){
 
 
 setSave('Guardado compartido · al día');
-renderTabs(); render();
+// (primer dibujo al final del archivo, cuando ya está todo definido)
 
 
 // ---------- Reporte por vendedor (nuevo en la app) ----------
@@ -1016,3 +1016,5 @@ svg.ln{width:100%;height:auto;display:block}
   .summary,.an-card,.rep-tab,.rep-graf,.mes-conc{break-inside:avoid}
   .rep-tab tr[data-repv]{cursor:default}
 }`; document.head.appendChild(st); })();
+
+renderTabs(); render();
