@@ -1216,8 +1216,8 @@ function repaComentario(r){
   if (m && (m.res||m.nota)) { let t = 'Mati: '+(REPA_MRES[m.res]||'pendiente'); if (m.monto) t += ' $'+m.monto; if (m.fecha) t += ' (fecha '+ddmm(m.fecha)+')'; if (m.nota) t += ' — '+String(m.nota).trim(); partes.push(t); }
   return { partes, delVend: vends.includes(String(r.v).toUpperCase()) };
 }
-function repaFilas(){
-  const map = BOOT.reparto || {};
+function repaFilas(mapa){
+  const map = mapa || BOOT.reparto || {};
   return Object.keys(map).map(id=>{ const r = byId[id]; const x = map[id];
     return { id, c: r ? r.c : x.c, n: r ? r.n : x.n, v: r ? vName(r.v) : (x.v||''), com: r ? repaComentario(r).partes.join(' · ') : '', e: x.e||'', m: !!x.m, sinDeuda: !r }; })
     .sort((a,b)=>String(a.v).localeCompare(String(b.v)) || String(a.n).localeCompare(String(b.n)));
@@ -1238,13 +1238,17 @@ async function repaActualizar(){
   });
   Object.keys(map).forEach(id=>{ if (!byId[id]) { delete map[id]; salieron++; } });
   repaSaving++; setSave('Guardando…');
-  try { await api('saveReparto', map, empezo); BOOT.reparto = map; BOOT.repartoTs = empezo; BOOT.repartoAct = new Date().toLocaleString('es-AR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).replace(',','');
+  try { await api('saveReparto', map, empezo, repaSnap(map, true)); BOOT.reparto = map; BOOT.repartoTs = empezo; BOOT.repartoAct = new Date().toLocaleString('es-AR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).replace(',','');
     setSave('Guardado compartido · al día'); toast('Planilla actualizada: '+Object.keys(map).length+' clientes · '+cambiados+' con comentario nuevo de reunión · '+nuevos+' clientes nuevos'+(salieron?' · '+salieron+' salieron porque ya no deben':'')+'.'); }
   catch(err){ setSave('No se pudo guardar', true); toast(err.message||String(err)); }
   repaSaving--; renderTabs(); render();
 }
 var repaTimer = null;
-function repaGuardarLuego(){ clearTimeout(repaTimer); repaTimer = setTimeout(async()=>{ repaSaving++; setSave('Guardando…'); try { await api('saveReparto', BOOT.reparto); repaDirty = false; setSave('Guardado compartido · al día'); } catch(err){ setSave('No se pudo guardar', true); toast(err.message||String(err)); } repaSaving--; }, 700); }
+function repaGuardarLuego(){ clearTimeout(repaTimer); repaTimer = setTimeout(async()=>{ repaSaving++; setSave('Guardando…'); try { await api('saveReparto', BOOT.reparto, null, repaSnap(BOOT.reparto, false)); repaDirty = false; setSave('Guardado compartido · al día'); } catch(err){ setSave('No se pudo guardar', true); toast(err.message||String(err)); } repaSaving--; }, 700); }
+function repaSnap(map, ahora){
+  const act = ahora ? new Date().toLocaleString('es-AR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).replace(',','') : (BOOT.repartoAct||'');
+  return { act, fecha: BOOT.fecha||'', filas: repaFilas(map).map(f=>[String(f.c), f.n, f.com, f.v, f.e, f.id, f.m?1:0]) };
+}
 function repaExcel(){
   const fs = repaFilas();
   const filas = [['Comentarios para repartidores · actualizado '+(BOOT.repartoAct||'—')+' · deuda al '+(BOOT.fecha||'—')], ['N° cliente','Nombre','Comentario','Vendedor','COMENTARIO REPARTIDOR','Cambió']]

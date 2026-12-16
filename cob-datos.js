@@ -67,8 +67,9 @@ async function getData(){
   };
 }
 async function setMeta(v){ await setCfg('META_TOTAL', Math.round(Number(v)||0)); await log('Cambió la meta de deuda total a '+v); return true; }
-async function saveReparto(map, ts){
+async function saveReparto(map, ts, snap){
   await setCfg('REPARTO', JSON.stringify(map));
+  if (snap) await setCfg('REPARTO_FILAS', JSON.stringify(Object.assign({ ts: new Date().toISOString() }, snap)));
   if (ts) { await setCfg('REPARTO_TS', ts); await setCfg('REPARTO_ACT', ahoraTxt()); await log('Actualizó la planilla de repartidores'); }
   return true;
 }
@@ -323,7 +324,7 @@ window.cobArrancar = async function(){
     if (!p || !['jefa','pasante'].includes(p.rol)) { s.textContent = 'Sin acceso'; s.classList.add('err'); return; }
     QUIEN = p.nombre || p.usuario || session.user.email || '';
     window.BOOT = await getData();
-    const sc = document.createElement('script'); sc.src = 'cob-app.js?v=19'; document.body.appendChild(sc);
+    const sc = document.createElement('script'); sc.src = 'cob-app.js?v=20'; document.body.appendChild(sc);
   } catch (e) { s.textContent = 'Error: ' + (e.message || e); s.classList.add('err'); }
 };
 })();
