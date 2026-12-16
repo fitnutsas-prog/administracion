@@ -4,7 +4,7 @@
 const TZ = 'America/Argentina/Cordoba';
 const DIAS_ENVIOS = 21;
 const TELS_BASE = { Javier: '', Vir: '', 'Andrés': '', 'Germán': '', Brenda: '', Gabi: '', 'Tomás': '', Gonzalo: '', 'Matías': '' };
-let D = null, CORTE = null, SENT = {}, CARDS = {}, VICO = [], EXTRA = {}, YO = '';
+let D = null, CORTE = null, SENT = {}, CARDS = {}, VICO = [], EXTRA = {}, ORIG = {}, YO = '';
 let sel = null, tab = 'vend', RAIZ = null, cargando = false;
 try { const t = localStorage.getItem('msgcob_tab'); if (t) tab = t; } catch (_) {}
 const DOW=['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'], DOWL=['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
@@ -138,7 +138,7 @@ function cargarScript(src){ return new Promise((ok, mal) => { const s = document
 async function autoImportar(){
   try {
     if (!window.XLSX) await cargarScript('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');
-    if (!window.COB) await cargarScript('cob-datos.js?v=22');
+    if (!window.COB) await cargarScript('cob-datos.js?v=23');
     await window.COB.autoImportar();
   } catch (e) { console.warn('auto', e); }
 }
@@ -175,13 +175,22 @@ async function getDatos(){
     if (x.tel && !a.tel) a.tel = x.tel;
     asig[k] = a;
   });
-  // Clientes que agregaste desde la app (los que los vendedores marcaron "Hablar Vico")
+  // Cambios que hiciste desde la app: agregados (los de "Hablar Vico") y pases entre vos, Gonzalo, Matías y el vendedor
+  ORIG = {}; Object.keys(asig).forEach(k => ORIG[k] = asig[k].resp);
   EXTRA = json(C.MSG_EXTRA, {});
   Object.keys(EXTRA).forEach(k => {
     const x = EXTRA[k];
-    if (asig[k]) { if (asig[k].resp !== 'Victoria' && (asig[k].tambien || []).indexOf('Victoria') < 0) asig[k].tambien = (asig[k].tambien || []).concat('Victoria'); return; }
-    asig[k] = { resp: 'Victoria', nota: x.nota || '', nom: x.nom || '', vend: x.vend || '', tambien: [], sigueVend: true, accion: '', manual: null,
-      tel: k.indexOf('CL-') === 0 ? (telCL[k.slice(3)] || '') : '', app: true };
+    if (!x.resp) { // agregado viejo: lo sumo a vos sin sacárselo a nadie
+      if (asig[k]) { if (asig[k].resp !== 'Victoria' && (asig[k].tambien || []).indexOf('Victoria') < 0) asig[k].tambien = (asig[k].tambien || []).concat('Victoria'); asig[k].app = true; return; }
+      asig[k] = { resp: 'Victoria', nota: x.nota || '', nom: x.nom || '', vend: x.vend || '', tambien: [], sigueVend: true, accion: '', manual: null,
+        tel: k.indexOf('CL-') === 0 ? (telCL[k.slice(3)] || '') : '', app: true };
+      return;
+    }
+    if (x.resp === 'Vendedor') { delete asig[k]; return; }
+    const base = asig[k] || { nota: x.nota || '', nom: x.nom || '', vend: x.vend || '', tambien: [], sigueVend: true, accion: '', manual: null,
+      tel: k.indexOf('CL-') === 0 ? (telCL[k.slice(3)] || '') : '' };
+    const tambien = (base.tambien || []).filter(t => t !== x.resp && (x.resp === 'Victoria' || t !== 'Victoria'));
+    asig[k] = Object.assign({}, base, { resp: x.resp, tambien, app: true });
   });
   const porK = {}; clientes.forEach(c => porK[c.k] = c);
   VICO = gest.filter(x => x.g && x.g.estado === 'vico' && porK[x.id]).map(x => ({ k: x.id, c: porK[x.id], g: x.g, ts: x.ts }))
@@ -243,6 +252,7 @@ const CSS = `
 #mc .mc-tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
 #mc .etq.mal{background:#fbe4e2;color:var(--rojo)}#mc .etq.ojo{background:#fbefe6;color:var(--naranja)}#mc .etq.gris{background:#eef1f6;color:var(--suave)}
 #mc .mc-vico .fila{flex-wrap:wrap}
+#mc select.mini{width:auto;padding:4px 6px;font-size:13px}
 #mc .mc-vico .fila .txt small{display:block;color:var(--suave)}
 #mc .mc-aviso{border-left:4px solid var(--naranja)}
 #mc .mc-toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--texto);color:#fff;padding:8px 14px;border-radius:8px;font-size:14px;z-index:50}
@@ -258,7 +268,34 @@ function renderCards(cards){
       <button class="sec" data-copy="${esc(c.id)}">Copiar mensaje</button>
       <button class="${s?'ok':'sec'}" data-sent="${esc(c.id)}">${s?'✓ Enviado':'Marcar enviado'}</button>
       ${s?`<span class="fuente">${fmtD(parse(s.fecha))}${who(s)}</span>`:''}
-      ${c.app && esJefa() ? `<button class="sec mini" data-quitar="${esc(c.k)}">Quitar de mis clientes</button>` : ''}</div></article>`; }).join('')}</div>`;
+      ${c.k && esJefa() ? pasarHTML(c.k, 'Victoria') : ''}</div></article>`; }).join('')}</div>`;
+}
+const PERS = { Victoria: 'mí', 'Gonzalo': 'Gonzalo', 'Matías': 'Matías' };
+function quienEra(k){ const o = ORIG[k]; return o ? (o === 'Victoria' ? 'vos' : o) : 'el vendedor'; }
+function pasarHTML(k, actual){
+  const a = D.asig[k], c = D.clientes.find(x => x.k === k);
+  const vend = (c && c.vend) || (a && a.vend) || 'el vendedor';
+  const ops = ['Victoria', 'Gonzalo', 'Matías'].filter(r => r !== actual).map(r => `<option value="${r}">${r === 'Victoria' ? 'Pasármelo a mí' : 'Pasar a ' + r}</option>`).join('')
+    + `<option value="Vendedor">Dejárselo a ${esc(vend)}</option>`;
+  return `<select class="mini" data-pasar="${esc(k)}" data-de="${esc(actual)}" title="Cambiar quién habla a este cliente"><option value="">Pasar a…</option>${ops}</select>`
+    + (EXTRA[k] ? `<button class="sec mini" data-quitar="${esc(k)}">Volver a ${esc(quienEra(k))}</button>` : '');
+}
+function asignadosHTML(r){
+  if (!esJefa()) return '';
+  const xs = clientesDe(r).filter(x => x.a.resp === r && !x.a.manual).sort((a, b) => ((b.c && b.c.venc) || 0) - ((a.c && a.c.venc) || 0));
+  if (!xs.length) return '';
+  return `<details class="tarjeta mc-vico" style="margin-top:12px"><summary><b>Clientes de ${esc(r)}</b> (${xs.length}) · podés pasártelos a vos o a otro</summary>
+    ${xs.map(x => `<div class="fila"><span class="txt"><b>${esc(x.c ? nombre(x.c) : x.a.nom)}</b>${x.c ? ' · ' + esc(x.c.vend) : ''}<small>${x.c ? fmt(x.c.venc) + ' vencido · saldo ' + fmt(x.c.saldo) : 'Sin deuda en este corte'}${x.a.nota ? ' · ' + esc(x.a.nota) : ''}</small></span>
+      <span>${pasarHTML(x.k, r)}</span></div>`).join('')}</details>`;
+}
+function cambiosHTML(){
+  if (!esJefa()) return '';
+  const ks = Object.keys(EXTRA).filter(k => EXTRA[k].resp && EXTRA[k].resp !== 'Victoria');
+  if (!ks.length) return '';
+  return `<details class="tarjeta mc-vico" style="margin-top:12px"><summary><b>Los que pasaste a otros</b> (${ks.length})</summary>
+    ${ks.map(k => { const x = EXTRA[k], c = D.clientes.find(y => y.k === k); const a = x.resp === 'Vendedor' ? (x.vend || (c && c.vend) || 'el vendedor') : x.resp;
+      return `<div class="fila"><span class="txt"><b>${esc(c ? nombre(c) : x.nom || k)}</b> → ${esc(a)}<small>${x.desde ? 'desde ' + fmtD(parse(x.desde)) : ''}${c ? ' · ' + fmt(c.venc) + ' vencido' : ''}</small></span>
+      <button class="sec mini" data-quitar="${esc(k)}">Volver a ${esc(quienEra(k))}</button></div>`; }).join('')}</details>`;
 }
 function vicoHTML(){
   const mios = k => { const a = D.asig[k]; return a && (a.resp === 'Victoria' || (a.tambien || []).indexOf('Victoria') >= 0); };
@@ -275,7 +312,7 @@ function render(){
   for(let i=0;i<14;i++){ const x=addDays(m,i); if(x.getDay()===0) continue; const on=ymd(x)===ymd(sel);
     h+=`<button class="mc-chip ${ymd(x)===ymd(TODAY)?'hoy':''} ${on?'on':''}" data-day="${ymd(x)}">${DOW[x.getDay()]}<small>${x.getDate()}/${x.getMonth()+1}${ymd(x)===ymd(TODAY)?' · hoy':''}</small></button>`; }
   const V=cardsVend(sel), Vi=cardsVictoria(), G=cardResp('Gonzalo',sel), M=cardResp('Matías',sel);
-  Vi.cards.forEach(c => { const k = c.id.slice(2); if (D.asig[k] && D.asig[k].app) { c.app = true; c.k = k; } });
+  Vi.cards.forEach(c => { const k = c.id.slice(2); if (D.asig[k] && !/^grupo_/.test(k)) c.k = k; });
   const sets={vend:V, vic:Vi.cards, gon:G.cards, mat:M.cards};
   CARDS={}; Object.values(sets).flat().forEach(c=>CARDS[c.id]=c);
   const cnt=k=>{ const cs=sets[k]; const n=cs.filter(c=>sentInfo(c)).length; return {n, t:cs.length}; };
@@ -292,12 +329,12 @@ function render(){
     const pend=Vi.cards.filter(c=>!sentInfo(c));
     html+=vicoHTML()+`<h2>Clientes que hablo yo</h2><p class="fuente" style="margin-top:-4px">${Vi.cards.length} mensajes · ${pend.length} pendientes esta semana. Cada mensaje va directo al cliente. Al marcarlo enviado queda tildado por 7 días; después vuelve a aparecer como pendiente. Las cuentas de Pablo del Río van en un solo mensaje para él.</p>`
       +renderCards(Vi.cards)
-      +(Vi.sinDeuda.length?`<details class="tarjeta" style="margin-top:12px"><summary>${Vi.sinDeuda.length} clientes de la lista sin deuda en este corte</summary><p class="fuente">${Vi.sinDeuda.map(x=>esc(x.a.nom)).join(' · ')}</p></details>`:'');
+      +(Vi.sinDeuda.length?`<details class="tarjeta" style="margin-top:12px"><summary>${Vi.sinDeuda.length} clientes de la lista sin deuda en este corte</summary>${esJefa()?Vi.sinDeuda.map(x=>`<div class="fila"><span class="txt">${esc(x.a.nom)}</span><span>${pasarHTML(x.k,'Victoria')}</span></div>`).join(''):`<p class="fuente">${Vi.sinDeuda.map(x=>esc(x.a.nom)).join(' · ')}</p>`}</details>`:'')+cambiosHTML();
   } else {
     const R = tab==='gon'?G:M, nm = tab==='gon'?'Gonzalo':'Matías';
     html+=`<h2>Mensaje para ${nm}</h2><p class="fuente" style="margin-top:-4px">Lista de clientes que tiene que hablar, con vencido y notas</p>`
       +(R.cards.length?renderCards(R.cards):`<div class="tarjeta fuente">${nm} no tiene clientes con saldo en este corte.</div>`)
-      +(R.sinDeuda.length?`<details class="tarjeta" open style="margin-top:12px"><summary>${R.sinDeuda.length} clientes asignados sin deuda en este corte</summary><p class="fuente">${R.sinDeuda.map(x=>esc(x.a.nom)+(x.a.nota?' ('+esc(x.a.nota)+')':'')).join(' · ')}</p></details>`:'');
+      +(R.sinDeuda.length&&!esJefa()?`<details class="tarjeta" open style="margin-top:12px"><summary>${R.sinDeuda.length} clientes asignados sin deuda en este corte</summary><p class="fuente">${R.sinDeuda.map(x=>esc(x.a.nom)+(x.a.nota?' ('+esc(x.a.nota)+')':'')).join(' · ')}</p></details>`:'')+asignadosHTML(nm);
   }
   html+=`<p class="fuente" style="margin-top:20px">Archivos: ${D.archivos.map(esc).join(' · ')}</p>`;
   RAIZ.innerHTML=html;
@@ -322,9 +359,23 @@ async function clic(e){
   }
   else if(b.dataset.quitar && esJefa()){
     b.disabled = true;
-    try { await guardarExtra(cur => { delete cur[b.dataset.quitar]; }); toast('Lo saqué de tus clientes'); await cargar(true); }
+    try { await guardarExtra(cur => { delete cur[b.dataset.quitar]; }); toast('Listo, quedó como estaba'); await cargar(true); }
     catch (err) { b.disabled = false; toast('No se pudo guardar: ' + err.message); }
   }
+}
+async function cambio(e){
+  const s = e.target.closest('select[data-pasar]'); if (!s || !s.value || !esJefa()) return;
+  const k = s.dataset.pasar, a = s.value, c = D.clientes.find(x => x.k === k), base = D.asig[k] || {};
+  const destino = a === 'Vendedor' ? 'a ' + ((c && c.vend) || base.vend || 'el vendedor') : a === 'Victoria' ? 'a vos' : 'a ' + a;
+  s.disabled = true;
+  try {
+    await guardarExtra(cur => {
+      const vuelve = (a === 'Vendedor' && !ORIG[k]) || ORIG[k] === a;
+      if (vuelve) delete cur[k];
+      else cur[k] = { resp: a, nom: (c && c.nom) || base.nom || '', vend: (c && c.vend) || base.vend || '', nota: base.nota || '', desde: ymd(TODAY), por: YO };
+    });
+    toast('Pasado ' + destino); await cargar(true);
+  } catch (err) { s.disabled = false; toast('No se pudo guardar: ' + err.message); }
 }
 async function cargar(callado){
   if (cargando) return; cargando = true;
@@ -340,7 +391,7 @@ async function cargar(callado){
 window.verMensajesApp = function(c){
   if (!document.getElementById('mcCss')) { const st = document.createElement('style'); st.id = 'mcCss'; st.textContent = CSS; document.head.appendChild(st); }
   if (!sel) sel = TODAY.getDay()===0?addDays(TODAY,1):TODAY;
-  RAIZ = el('div', { id: 'mc' }); RAIZ.addEventListener('click', clic);
+  RAIZ = el('div', { id: 'mc' }); RAIZ.addEventListener('click', clic); RAIZ.addEventListener('change', cambio);
   c.append(RAIZ);
   if (D) render();
   cargar(!!D);
