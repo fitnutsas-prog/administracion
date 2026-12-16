@@ -138,7 +138,7 @@ function cargarScript(src){ return new Promise((ok, mal) => { const s = document
 async function autoImportar(){
   try {
     if (!window.XLSX) await cargarScript('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');
-    if (!window.COB) await cargarScript('cob-datos.js?v=25');
+    if (!window.COB) await cargarScript('cob-datos.js?v=26');
     await window.COB.autoImportar();
   } catch (e) { console.warn('auto', e); }
 }
@@ -295,7 +295,7 @@ function asignadosHTML(r){
   if (!esJefa()) return '';
   const xs = clientesDe(r).filter(x => x.a.resp === r && !x.a.manual).sort((a, b) => ((b.c && b.c.venc) || 0) - ((a.c && a.c.venc) || 0));
   if (!xs.length) return '';
-  return `<details class="tarjeta mc-vico" style="margin-top:12px"><summary><b>Clientes de ${esc(r)}</b> (${xs.length}) · podés pasártelos a vos o a otro</summary>
+  return `<details class="tarjeta mc-vico" open style="margin-top:12px"><summary><b>Clientes de ${esc(r)}</b> (${xs.length}) · podés pasártelos a vos o a otro</summary>
     ${xs.map(x => `<div class="fila"><span class="txt"><b>${esc(x.c ? nombre(x.c) : x.a.nom)}</b>${x.c ? ' · ' + esc(x.c.vend) : ''}<small>${x.c ? fmt(x.c.venc) + ' vencido · saldo ' + fmt(x.c.saldo) : 'Sin deuda en este corte'}${x.a.nota ? ' · ' + esc(x.a.nota) : ''}</small></span>
       <span>${pasarHTML(x.k, r)}</span></div>`).join('')}</details>`;
 }
