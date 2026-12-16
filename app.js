@@ -87,7 +87,7 @@ async function iniciar() {
 }
 
 // ───────── menú ─────────
-const MODULOS = { calendario: verCalendario, mensajes: verMensajes, mati: verMati };
+const MODULOS = { calendario: verCalendario, mensajes: verMensajes, mati: verMati, pedidos: verPedidos };
 function armarMenu() {
   const items = [{ id: 'inicio', nombre: 'Inicio' }, ...herramientas];
   if (esJefa()) items.push({ id: 'usuarios', nombre: 'Usuarios' });
