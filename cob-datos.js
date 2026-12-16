@@ -299,9 +299,11 @@ async function autoImportar(){
       if (!(x.tipo === 'deuda' && c.ULTIMO_ARCHIVO === nombre && c.AUTO_DEUDA_ID)) {
         const b = chk(await sb.from('cob_archivos').select('b64').eq('id', x.id).single());
         const f = b64aFile(b.b64, nombre);
-        const m = x.tipo === 'maestro' ? await importarMaestro(f) : await importarDeuda(f);
-        msgs.push(m);
-        await log('Carga automática: ' + nombre);
+        try {
+          const m = x.tipo === 'maestro' ? await importarMaestro(f) : await importarDeuda(f);
+          msgs.push(m);
+          await log('Carga automática: ' + nombre);
+        } catch (err) { await log('Carga automática falló (' + nombre + '): ' + (err.message || err)); }
       }
       await setCfg('AUTO_' + x.tipo.toUpperCase() + '_ID', x.id);
     }
@@ -321,7 +323,7 @@ window.cobArrancar = async function(){
     if (!p || !['jefa','pasante'].includes(p.rol)) { s.textContent = 'Sin acceso'; s.classList.add('err'); return; }
     QUIEN = p.nombre || p.usuario || session.user.email || '';
     window.BOOT = await getData();
-    const sc = document.createElement('script'); sc.src = 'cob-app.js?v=17'; document.body.appendChild(sc);
+    const sc = document.createElement('script'); sc.src = 'cob-app.js?v=18'; document.body.appendChild(sc);
   } catch (e) { s.textContent = 'Error: ' + (e.message || e); s.classList.add('err'); }
 };
 })();
