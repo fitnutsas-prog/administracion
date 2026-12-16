@@ -1,4 +1,4 @@
-:root{--fondo:#f4f1ea;--tarjeta:#fff;--texto:#14213d;--suave:#5b6478;--borde:#ddd6c8;--acento:#1f6f5c;--rojo:#b3261e;--naranja:#c26a12}
+:root{--fondo:#f1f4fa;--tarjeta:#fff;--texto:#0f1b33;--suave:#5b6780;--borde:#d8deec;--marca:#14306f;--navy:#0a1a3f;--azul:#2563eb;--hl:#e8eefc;--acento:#16803c;--rojo:#b42318;--naranja:#a35f00}
 *{box-sizing:border-box}
 body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--fondo);color:var(--texto)}
 .oculto{display:none!important}
@@ -10,15 +10,18 @@ h1{margin:0;font-size:26px}h2{font-size:18px;margin:20px 0 8px}
 label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--suave)}
 input,select,textarea{font:inherit;padding:9px 10px;border:1px solid var(--borde);border-radius:8px;background:#fff;color:var(--texto)}
 textarea{min-height:110px;resize:vertical}
-button{font:inherit;font-weight:600;padding:9px 14px;border:0;border-radius:8px;background:var(--texto);color:#fff;cursor:pointer}
+button{font:inherit;font-weight:600;padding:9px 14px;border:0;border-radius:8px;background:var(--marca);color:#fff;cursor:pointer}
 button.sec{background:#fff;color:var(--texto);border:1px solid var(--borde)}
 button.mini{padding:4px 8px;font-size:12px}
 .error{color:var(--rojo);min-height:1em;margin:0;font-size:13px}
-header{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:-16px -16px 12px;padding:14px 16px;color:#fff;background:linear-gradient(135deg,#071433 0%,#0c2257 55%,#10306f 100%)}
+header .marca{color:#b9c7e8}
+header .usuario{color:#dbe4f7}
+header button.sec{background:#fff;color:var(--navy);border:0;border-radius:999px}
 .usuario{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--suave)}
 nav{display:flex;gap:6px;overflow-x:auto;padding-bottom:6px;margin-bottom:12px}
 nav button{white-space:nowrap;background:#fff;color:var(--texto);border:1px solid var(--borde)}
-nav button.activo{background:var(--texto);color:#fff}
+nav button.activo{background:var(--marca);color:#fff;border-color:var(--marca)}
 .grilla{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
 .grilla .tarjeta{margin:0;display:flex;flex-direction:column;gap:6px}
 .fuente{font-size:12px;color:var(--suave)}
@@ -26,12 +29,21 @@ nav button.activo{background:var(--texto);color:#fff}
 .fila:last-child{border-bottom:0}
 .fila .txt{flex:1}
 .hecha .txt{text-decoration:line-through;color:var(--suave)}
-.etq{font-size:11px;padding:2px 8px;border-radius:999px;background:#eef3f1;color:var(--acento)}
-.etq.dia{background:#eaf0fb;color:#2b4c8c}.etq.cierre{background:#fbefe6;color:var(--naranja)}
-.barra{height:6px;background:#e7e2d7;border-radius:6px;overflow:hidden;margin:8px 0 12px}
+.etq{font-size:11px;padding:2px 8px;border-radius:999px;background:#e7f4ec;color:var(--acento)}
+.etq.dia{background:var(--hl);color:var(--marca)}.etq.cierre{background:#fbefe6;color:var(--naranja)}
+.barra{height:6px;background:var(--borde);border-radius:6px;overflow:hidden;margin:8px 0 12px}
 .barra div{height:100%;background:var(--acento)}
 .form-linea{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end}
 .form-linea>*{flex:1;min-width:140px}
-pre.msg{white-space:pre-wrap;font:inherit;background:#f7f5f0;border-radius:8px;padding:10px;margin:8px 0}
+pre.msg{white-space:pre-wrap;font:inherit;background:var(--hl);border-radius:8px;padding:10px;margin:8px 0}
 .dias{display:flex;gap:6px;align-items:center;margin-bottom:8px}
 @media(max-width:600px){h1{font-size:22px}}
+
+.login .marca{color:var(--marca)}
+body{min-height:100vh}
+#login{background:linear-gradient(135deg,#071433 0%,#0c2257 55%,#10306f 100%);min-height:100vh;max-width:none;display:flex;align-items:flex-start;justify-content:center}
+#login .login{margin-top:12vh;width:100%}
+a{color:var(--azul)}
+#app{max-width:none;padding:0 0 24px}
+#app header{margin:0 0 12px;padding:14px max(16px,calc((100% - 980px)/2 + 16px))}
+#app nav,#app main{max-width:980px;margin-left:auto;margin-right:auto;padding-left:16px;padding-right:16px}
