@@ -784,12 +784,12 @@ function repHTML(){
 
 
 // ---------- Análisis por vendedor y solapa Mensual (para presentar) ----------
-const MESN = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
-const mesNom = m => { const [y,mm] = m.split('-'); return MESN[+mm-1] + ' ' + y; };
-const fmtM = n => '$ ' + (n/1e6).toLocaleString('es-AR',{minimumFractionDigits:1, maximumFractionDigits:1}) + ' M';
-const pct = (a,b) => b ? Math.round(a/b*100) : 0;
-const signo = n => n>1 ? '+' : n<-1 ? '−' : '';
-const HIST = () => BOOT.hist || [];
+var MESN = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+var mesNom = m => { const [y,mm] = m.split('-'); return MESN[+mm-1] + ' ' + y; };
+var fmtM = n => '$ ' + (n/1e6).toLocaleString('es-AR',{minimumFractionDigits:1, maximumFractionDigits:1}) + ' M';
+var pct = (a,b) => b ? Math.round(a/b*100) : 0;
+var signo = n => n>1 ? '+' : n<-1 ? '−' : '';
+var HIST = () => BOOT.hist || [];
 // total de la empresa por fecha de corte
 function histTotal(){
   const o = {};
@@ -797,11 +797,11 @@ function histTotal(){
     x.total += +h.total||0; x.vencido += +h.vencido||0; x.clientes += +h.clientes||0; x.incobrables += +h.incobrables||0; });
   return Object.values(o).sort((a,b)=>a.fecha<b.fecha?-1:1);
 }
-const histDe = k => HIST().filter(h=>h.vendedor===k);
-const ultimoDelMes = (pts, m) => { const xs = pts.filter(p=>p.fecha.slice(0,7)===m); return xs[xs.length-1] || null; };
-const primeroDelMes = (pts, m) => pts.find(p=>p.fecha.slice(0,7)===m) || null;
-const mesesHist = () => [...new Set(HIST().map(h=>h.fecha.slice(0,7)))].sort();
-const mesAnt = m => { const [y,mm] = m.split('-').map(Number); return mm===1 ? `${y-1}-12` : `${y}-${String(mm-1).padStart(2,'0')}`; };
+var histDe = k => HIST().filter(h=>h.vendedor===k);
+var ultimoDelMes = (pts, m) => { const xs = pts.filter(p=>p.fecha.slice(0,7)===m); return xs[xs.length-1] || null; };
+var primeroDelMes = (pts, m) => pts.find(p=>p.fecha.slice(0,7)===m) || null;
+var mesesHist = () => [...new Set(HIST().map(h=>h.fecha.slice(0,7)))].sort();
+var mesAnt = m => { const [y,mm] = m.split('-').map(Number); return mm===1 ? `${y-1}-12` : `${y}-${String(mm-1).padStart(2,'0')}`; };
 
 // gráfico de líneas en SVG (sin librerías): series [{n,c,pts:[{fecha,y}], fill}]
 function lineas(series, o){
@@ -841,7 +841,7 @@ function barras(items, total){
 }
 
 // ---- panel de análisis en la solapa de cada vendedor ----
-let anAbierto = true; try { anAbierto = localStorage.getItem('cob_an') !== '0'; } catch(e){}
+var anAbierto;
 function anHTML(){
   const k = tab, c = vc(k), rs = DATA.filter(r=>r.v===k && !isIncob(r));
   if (!rs.length) return '';
@@ -864,7 +864,7 @@ function anHTML(){
   const ev = rs.map(evalComp).filter(Boolean); const cnt = k2 => ev.filter(e=>e.k===k2).length;
   const comp = ev.length ? `<p class="an-txt">Compromisos de pago: <b>${ev.length}</b> · pagaron <b class="okc">${cnt('pago')}</b> · pagaron una parte <b>${cnt('parcial')}</b> · no cumplieron <b class="${cnt('nocumplio')?'due':''}">${cnt('nocumplio')}</b> · sin fecha <b>${cnt('sinfecha')}</b> · en plazo <b>${ev.length-cnt('pago')-cnt('parcial')-cnt('nocumplio')-cnt('sinfecha')}</b>.</p>` : '';
   const viejo = rs.filter(r=>r.d>90).reduce((a,r)=>a+r.s,0);
-  return `<details class="an" ${anAbierto?'open':''} id="anBox"><summary>Análisis de ${esc(vName(k))}</summary>
+  return `<details class="an" ${(anAbierto===undefined ? (function(){try{return localStorage.getItem('cob_an')!=='0'}catch(e){return true}})() : anAbierto)?'open':''} id="anBox"><summary>Análisis de ${esc(vName(k))}</summary>
     <div class="an-grid">
       <div class="an-card an-wide"><h3>Cómo vino su deuda</h3>${lineas([{n:'Total',c:c[0],pts:h.map(x=>({fecha:x.fecha,y:x.total})),fill:true},{n:'Vencida',c:'#B5402C',pts:h.map(x=>({fecha:x.fecha,y:x.vencido}))}],{titulo:'Deuda de '+vName(k)})}${tend}</div>
       <div class="an-card"><h3>Antigüedad de la deuda</h3>${barras(ag, tot)}<p class="an-txt">${pct(viejo,tot)}% de su deuda tiene más de 90 días.</p></div>
@@ -874,7 +874,7 @@ function anHTML(){
 }
 
 // ---- solapa Mensual ----
-let mesSel = '';
+var mesSel;
 function cancMes(m){
   const o = {}; // por vendedor {n, s}
   const prev = (BOOT.cancPrev||{})[m];
