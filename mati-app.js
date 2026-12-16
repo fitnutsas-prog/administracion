@@ -35,7 +35,7 @@ async function todo(tabla){
 function cargarScript(src){ return new Promise((ok, mal) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => mal(new Error('No pude cargar ' + src)); document.head.appendChild(s); }); }
 async function conCOB(){
   if (!window.XLSX) await cargarScript('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');
-  if (!window.COB) await cargarScript('cob-datos.js?v=27');
+  if (!window.COB) await cargarScript('cob-datos.js?v=28');
   return window.COB;
 }
 const coord = r => { const lat = parseFloat(r && r.lat), lon = parseFloat(r && r.lon); return isFinite(lat) && isFinite(lon) && lat && lon ? { lat, lon } : null; };
@@ -78,6 +78,8 @@ function evalComp(x){
   const base = Number(m.vComp) > 0 ? Number(m.vComp) : Number(m.sComp) || 0, ahora = x.sin ? 0 : (Number(m.vComp) > 0 ? x.sv : x.st);
   const pct = base > 0 ? Math.max(0, base - ahora) / base : (x.sin ? 1 : 0), hoyS = hoy();
   if (x.sin || pct >= 0.9) return { k: 'pago', t: 'Cumplió: pagó', c: 'ok' };
+  // compromiso cargado antes, sin la deuda de ese día: solo se puede ver la fecha
+  if (!(base > 0)) return m.fecha < hoyS ? { k: 'nosabe', t: 'Venció: preguntar', c: 'mal' } : { k: 'plazo', t: 'Vence el ' + fdia(m.fecha), c: 'azul' };
   if (pct >= 0.1) return { k: 'parcial', t: 'Pagó ' + Math.round(pct * 100) + '%', c: 'med' };
   if (m.fecha < hoyS) return { k: 'no', t: 'No cumplió', c: 'mal' };
   const dd = diasEntre(hoyS, m.fecha);
@@ -347,7 +349,7 @@ function analisisHTML(){
   const conAnt = act.filter(x => x.sAnt != null); const mov = conAnt.reduce((a, x) => a + (x.st - x.sAnt), 0);
   const prevMes = D.hist.filter(h => h.f.slice(0, 7) < mes).slice(-1)[0] || D.hist[0];
   const vMes = prevMes && prevMes.f !== D.fecha ? st - prevMes.s : null;
-  const evs = L.map(x => x.ev).filter(e => e && e.k !== 'plazo'), cumplieron = evs.filter(e => e.k === 'pago' || e.k === 'parcial').length;
+  const evs = L.map(x => x.ev).filter(e => e && e.k !== 'plazo' && e.k !== 'nosabe'), cumplieron = evs.filter(e => e.k === 'pago' || e.k === 'parcial').length;
   const cumpl = evs.length ? Math.round(cumplieron / evs.length * 100) : null;
   const gestS = act.filter(x => x.m.res).reduce((a, x) => a + x.st, 0);
   const cobrado = {}; L.forEach(x => { const vistos = {}; (x.m.hist || []).forEach(h => { if ((h.res === 'cobro' || h.res === 'parcial') && num(h.monto) && !vistos[h.monto + h.res]) { vistos[h.monto + h.res] = 1; cobrado[mesDe(h.ts)] = (cobrado[mesDe(h.ts)] || 0) + num(h.monto); } }); });
@@ -388,7 +390,7 @@ function compromisosHTML(){
   const hoyS = hoy(), venc = l.filter(x => x.m.fecha <= hoyS || x.ev.k === 'pago'), prox = l.filter(x => !venc.includes(x));
   const fila = x => `<article class="tarjeta mt-c" data-card="${esc(x.k)}"><h3>${esc(x.n)}</h3>
     <div class="chips"><span>Vendedor: ${esc(x.vend || '—')}</span><span>Se comprometió a pagar el <b>${fdia(x.m.fecha)}</b>${x.m.fComp ? ' (lo anotó el ' + fdia(x.m.fComp) + ')' : ''}</span><span class="chip ${x.ev.c}">${x.ev.t}</span></div>
-    <div class="mt-r"><span>Debía ese día <b>${pesos(Number(x.m.vComp) > 0 ? x.m.vComp : x.m.sComp)}</b></span><span>Debe hoy <b class="v">${pesos(Number(x.m.vComp) > 0 ? x.sv : x.st)}</b></span></div>
+    <div class="mt-r"><span>Debía ese día <b>${Number(x.m.vComp) > 0 || Number(x.m.sComp) > 0 ? pesos(Number(x.m.vComp) > 0 ? x.m.vComp : x.m.sComp) : 'no se anotó'}</b></span><span>Debe hoy <b class="v">${pesos(Number(x.m.vComp) > 0 ? x.sv : x.st)}</b></span></div>
     ${x.m.nota ? `<div class="mt-box"><b>Lo que anotó Mati</b>${esc(x.m.nota)}</div>` : ''}
     <div class="mt-form"><label class="full">Qué pasó (respuesta en la reunión)<textarea data-f="que" placeholder="Ej.: pagó con transferencia, pidió una semana más…">${esc(x.m.que || '')}</textarea></label></div>
     <div class="mt-gr"><span class="mt-ok">${x.m.queTs ? 'Guardado ' + fhora(x.m.queTs) : ''}</span></div></article>`;

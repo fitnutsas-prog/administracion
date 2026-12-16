@@ -313,14 +313,15 @@ const claveMati = k => { const m = /^(CL|CJ)-?(\d+)(?:\.0+)?$/.exec(String(k)); 
 async function traerMati(tipo, obj){
   const filas = chk(await sb.from('mati_gest').select('*')), por = {};
   filas.forEach(f => por[f.k] = f);
-  const cambios = [];
+  const camb = {};
   Object.keys(obj || {}).forEach(k0 => {
     const v = obj[k0] || {}, k = claveMati(k0), ts = v.ts ? new Date(String(v.ts).replace(' ', 'T') + ':00-03:00').toISOString() : null;
-    const f = Object.assign({ k, com: null, cts: null, cpor: null, dec: null, dts: null, dpor: null }, por[k] || {});
+    const f = camb[k] || Object.assign({ k, com: null, cts: null, cpor: null, dec: null, dts: null, dpor: null }, por[k] || {});
     if (tipo === 'mati_com') { if (f.cts && ts && Date.parse(f.cts) >= Date.parse(ts)) return; if (f.com === v.txt) return; f.com = v.txt || null; f.cts = ts; f.cpor = 'Mati (script)'; }
     else { if (f.dts && ts && Date.parse(f.dts) >= Date.parse(ts)) return; if (f.dec === v.e) return; f.dec = v.e || null; f.dts = ts; f.dpor = 'Script'; }
-    cambios.push(f);
+    camb[k] = f;
   });
+  const cambios = Object.values(camb);
   for (let i = 0; i < cambios.length; i += 200) chk(await sb.from('mati_gest').upsert(cambios.slice(i, i + 200)));
   if (cambios.length) await log('Clientes de Mati: ' + cambios.length + (tipo === 'mati_com' ? ' comentarios' : ' decisiones') + ' traídos del script');
 }
@@ -376,7 +377,7 @@ window.cobArrancar = async function(){
     if (!p || !['jefa','pasante'].includes(p.rol)) { s.textContent = 'Sin acceso'; s.classList.add('err'); return; }
     QUIEN = p.nombre || p.usuario || session.user.email || '';
     window.BOOT = await getData();
-    const sc = document.createElement('script'); sc.src = 'cob-app.js?v=27'; document.body.appendChild(sc);
+    const sc = document.createElement('script'); sc.src = 'cob-app.js?v=28'; document.body.appendChild(sc);
   } catch (e) { s.textContent = 'Error: ' + (e.message || e); s.classList.add('err'); }
 };
 })();
