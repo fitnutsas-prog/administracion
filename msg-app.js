@@ -138,7 +138,7 @@ function cargarScript(src){ return new Promise((ok, mal) => { const s = document
 async function autoImportar(){
   try {
     if (!window.XLSX) await cargarScript('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');
-    if (!window.COB) await cargarScript('cob-datos.js?v=26');
+    if (!window.COB) await cargarScript('cob-datos.js?v=27');
     await window.COB.autoImportar();
   } catch (e) { console.warn('auto', e); }
 }

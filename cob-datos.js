@@ -99,7 +99,8 @@ async function saveGestion(id, val){
 }
 async function saveMati(id, val){
   const r = await clienteDe(id); if (!r) throw new Error('Cliente no encontrado: ' + id);
-  chk(await sb.from('cob_mati').upsert({ id, ts: nowIso(), m: { cliente: r.n, vendedor: r.v, res: String(val.res || ''), monto: String(val.monto || ''), fecha: String(val.fecha || ''), nota: String(val.nota || '').slice(0, 300) } }));
+  const prev = chk(await sb.from('cob_mati').select('m').eq('id', id).maybeSingle());
+  chk(await sb.from('cob_mati').upsert({ id, ts: nowIso(), m: Object.assign({}, prev ? prev.m : {}, { cliente: r.n, vendedor: r.v, res: String(val.res || ''), monto: String(val.monto || ''), fecha: String(val.fecha || ''), nota: String(val.nota || '').slice(0, 300) }) }));
   log('Mati ' + id + ': ' + (val.res || ''));
   return true;
 }
@@ -307,13 +308,29 @@ function b64aFile(b64, nombre){
   for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
   return new File([u], nombre, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
 }
+// Comentarios y decisiones que Mati carga en su link del script viejo: entran a la app si son más nuevos que los de la app
+const claveMati = k => { const m = /^(CL|CJ)-?(\d+)(?:\.0+)?$/.exec(String(k)); return m ? m[1] + '-' + m[2] : String(k); };
+async function traerMati(tipo, obj){
+  const filas = chk(await sb.from('mati_gest').select('*')), por = {};
+  filas.forEach(f => por[f.k] = f);
+  const cambios = [];
+  Object.keys(obj || {}).forEach(k0 => {
+    const v = obj[k0] || {}, k = claveMati(k0), ts = v.ts ? new Date(String(v.ts).replace(' ', 'T') + ':00-03:00').toISOString() : null;
+    const f = Object.assign({ k, com: null, cts: null, cpor: null, dec: null, dts: null, dpor: null }, por[k] || {});
+    if (tipo === 'mati_com') { if (f.cts && ts && Date.parse(f.cts) >= Date.parse(ts)) return; if (f.com === v.txt) return; f.com = v.txt || null; f.cts = ts; f.cpor = 'Mati (script)'; }
+    else { if (f.dts && ts && Date.parse(f.dts) >= Date.parse(ts)) return; if (f.dec === v.e) return; f.dec = v.e || null; f.dts = ts; f.dpor = 'Script'; }
+    cambios.push(f);
+  });
+  for (let i = 0; i < cambios.length; i += 200) chk(await sb.from('mati_gest').upsert(cambios.slice(i, i + 200)));
+  if (cambios.length) await log('Clientes de Mati: ' + cambios.length + (tipo === 'mati_com' ? ' comentarios' : ' decisiones') + ' traídos del script');
+}
 async function autoImportar(){
-  const r = await sb.from('cob_archivos').select('id,tipo,nombre').order('id', { ascending: false }).limit(10);
+  const r = await sb.from('cob_archivos').select('id,tipo,nombre').order('id', { ascending: false }).limit(25);
   if (r.error || !r.data || !r.data.length) return [];
   const c = await cfg();
   if (c.AUTO_LOCK && Date.now() - Date.parse(c.AUTO_LOCK) < 3 * 60e3) return [];
   const ult = t => r.data.find(x => x.tipo === t);
-  const pend = ['asig', 'maestro', 'deuda'].map(ult).filter(x => x && x.id > (+c['AUTO_' + x.tipo.toUpperCase() + '_ID'] || 0));
+  const pend = ['asig', 'mati_com', 'mati_dec', 'maestro', 'deuda'].map(ult).filter(x => x && x.id > (+c['AUTO_' + x.tipo.toUpperCase() + '_ID'] || 0));
   if (!pend.length) return [];
   await setCfg('AUTO_LOCK', new Date().toISOString());
   const msgs = [];
@@ -327,6 +344,11 @@ async function autoImportar(){
           JSON.parse(txt);
           await setCfg('MSG_ASIG', txt);
         } catch (err) { await log('Asignaciones de Mensajes: no pude leer el archivo (' + (err.message || err) + ')'); }
+      } else if (x.tipo === 'mati_com' || x.tipo === 'mati_dec') {
+        try {
+          const b = chk(await sb.from('cob_archivos').select('b64').eq('id', x.id).single());
+          await traerMati(x.tipo, JSON.parse(new TextDecoder('utf-8').decode(Uint8Array.from(atob(b.b64), ch => ch.charCodeAt(0)))));
+        } catch (err) { await log('Clientes de Mati: no pude leer ' + nombre + ' (' + (err.message || err) + ')'); }
       } else if (!(x.tipo === 'deuda' && c.ULTIMO_ARCHIVO === nombre)) {
         const b = chk(await sb.from('cob_archivos').select('b64').eq('id', x.id).single());
         const f = b64aFile(b.b64, nombre);
@@ -354,7 +376,7 @@ window.cobArrancar = async function(){
     if (!p || !['jefa','pasante'].includes(p.rol)) { s.textContent = 'Sin acceso'; s.classList.add('err'); return; }
     QUIEN = p.nombre || p.usuario || session.user.email || '';
     window.BOOT = await getData();
-    const sc = document.createElement('script'); sc.src = 'cob-app.js?v=26'; document.body.appendChild(sc);
+    const sc = document.createElement('script'); sc.src = 'cob-app.js?v=27'; document.body.appendChild(sc);
   } catch (e) { s.textContent = 'Error: ' + (e.message || e); s.classList.add('err'); }
 };
 })();
