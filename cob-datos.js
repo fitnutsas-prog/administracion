@@ -296,7 +296,7 @@ async function autoImportar(){
   try {
     for (const x of pend) {
       const nombre = String(x.nombre).split('|')[0];
-      if (!(x.tipo === 'deuda' && c.ULTIMO_ARCHIVO === nombre && c.AUTO_DEUDA_ID)) {
+      if (!(x.tipo === 'deuda' && c.ULTIMO_ARCHIVO === nombre)) {
         const b = chk(await sb.from('cob_archivos').select('b64').eq('id', x.id).single());
         const f = b64aFile(b.b64, nombre);
         try {
@@ -323,7 +323,7 @@ window.cobArrancar = async function(){
     if (!p || !['jefa','pasante'].includes(p.rol)) { s.textContent = 'Sin acceso'; s.classList.add('err'); return; }
     QUIEN = p.nombre || p.usuario || session.user.email || '';
     window.BOOT = await getData();
-    const sc = document.createElement('script'); sc.src = 'cob-app.js?v=18'; document.body.appendChild(sc);
+    const sc = document.createElement('script'); sc.src = 'cob-app.js?v=19'; document.body.appendChild(sc);
   } catch (e) { s.textContent = 'Error: ' + (e.message || e); s.classList.add('err'); }
 };
 })();
