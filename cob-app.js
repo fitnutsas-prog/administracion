@@ -806,13 +806,13 @@ const mesAnt = m => { const [y,mm] = m.split('-').map(Number); return mm===1 ? `
 // gráfico de líneas en SVG (sin librerías): series [{n,c,pts:[{fecha,y}], fill}]
 function lineas(series, o){
   o = o || {};
-  const W = 680, H = o.h || 210, L = 58, Rr = 86, T = 14, B = 26;
+  const W = 680, H = o.h || 170, L = 58, Rr = 118, T = 14, B = 26;
   const todos = series.flatMap(s=>s.pts);
   if (todos.length < 2) return `<div class="empty" style="padding:14px">Todavía no hay suficientes cortes guardados para el gráfico.</div>`;
   const ts = f => Date.parse(f+'T12:00:00');
   const x0 = Math.min(...todos.map(p=>ts(p.fecha))), x1 = Math.max(...todos.map(p=>ts(p.fecha)));
   let ymax = Math.max(...todos.map(p=>p.y), o.meta||0) * 1.08 || 1;
-  const paso = Math.pow(10, Math.floor(Math.log10(ymax/4))); const st = Math.ceil(ymax/4/paso)*paso; ymax = st*4;
+  const paso = Math.pow(10, Math.floor(Math.log10(ymax/4))); const st = [1,2,2.5,5,10].map(f=>f*paso).find(x=>x*4>=ymax); ymax = st*4;
   const X = f => L + (x1===x0 ? 0 : (ts(f)-x0)/(x1-x0)*(W-L-Rr)), Y = v => T + (1 - v/ymax)*(H-T-B);
   let g = '';
   for (let i=0;i<=4;i++){ const v = st*i; g += `<line x1="${L}" x2="${W-Rr}" y1="${Y(v)}" y2="${Y(v)}" class="ln-grid"/><text x="${L-6}" y="${Y(v)+4}" class="ln-ax" text-anchor="end">${fmtM(v).replace('$ ','')}</text>`; }
@@ -820,7 +820,7 @@ function lineas(series, o){
   const meses = [...new Set(todos.map(p=>p.fecha.slice(0,7)))].sort();
   meses.forEach(m=>{ const f = todos.map(p=>p.fecha).filter(f=>f.slice(0,7)===m).sort()[0]; const xx = X(f);
     g += `<line x1="${xx}" x2="${xx}" y1="${T}" y2="${H-B}" class="ln-mes"/><text x="${xx+4}" y="${H-8}" class="ln-ax">${MESN[+m.slice(5)-1].slice(0,3)}</text>`; });
-  if (o.meta) g += `<line x1="${L}" x2="${W-Rr}" y1="${Y(o.meta)}" y2="${Y(o.meta)}" class="ln-meta"/><text x="${W-Rr+6}" y="${Y(o.meta)+4}" class="ln-lab" style="fill:var(--ok)">Meta ${fmtM(o.meta)}</text>`;
+  if (o.meta) g += `<line x1="${L}" x2="${W-Rr}" y1="${Y(o.meta)}" y2="${Y(o.meta)}" class="ln-meta"/><text x="${L+6}" y="${Y(o.meta)-5}" class="ln-lab" style="fill:var(--ok)">Meta ${fmtM(o.meta)}</text>`;
   const labs = [];
   series.forEach(s=>{
     const p = s.pts.slice().sort((a,b)=>a.fecha<b.fecha?-1:1); if (!p.length) return;
@@ -900,7 +900,7 @@ function conclusiones(m, d){
   const dT = T.fin - T.ini;
   out.push(`La deuda total ${dT>1?'subió':'bajó'} ${fmtM(Math.abs(dT))} (${signo(dT)}${Math.abs(pct(dT,T.ini))}%) y cerró en ${fmtM(T.fin)}.`);
   out.push(T.fin <= meta ? `Está ${fmtM(meta-T.fin)} por debajo de la meta de ${fmtM(meta)}.` : `Faltan ${fmtM(T.fin-meta)} para llegar a la meta de ${fmtM(meta)}.`);
-  out.push(`El ${pct(T.finV,T.fin)}% de la deuda está vencida (${fmtM(T.finV)})${T.iniV?`, ${T.finV-T.iniV>1?'más':'menos'} que el ${pct(T.iniV,T.ini)}% del corte anterior`:''}.`);
+  out.push(`El ${pct(T.finV,T.fin)}% de la deuda está vencida (${fmtM(T.finV)})${T.iniV?`; ${T.finV/T.fin > T.iniV/T.ini ? 'subió' : 'bajó'} contra el ${pct(T.iniV,T.ini)}% del corte anterior`:''}.`);
   const ord = d.fil.filter(f=>f.ini).slice().sort((a,b)=>a.dT-b.dT);
   if (ord.length){ const b = ord[0], w = ord[ord.length-1];
     if (b.dT < -1) out.push(`El que más bajó fue ${b.n}: ${fmtM(Math.abs(b.dT))} menos.`);
