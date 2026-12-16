@@ -90,7 +90,7 @@ async function gestDe(id){ const d = chk(await sb.from('cob_gest').select('g').e
 async function saveGestion(id, val){
   const r = await clienteDe(id); if (!r) throw new Error('Cliente no encontrado: ' + id);
   const cur = await gestDe(id);
-  const v = { estado: String(val.estado || ''), fecha: String(val.fecha || ''), nota: String(val.nota || '').slice(0, 300), incob: String(val.incob || '') };
+  const v = { estado: String(val.estado || ''), fecha: String(val.fecha || ''), nota: String(val.nota || '').slice(0, 300), incob: String(val.incob || ''), incobMot: String(val.incobMot || '').slice(0, 200) };
   if (!v.estado && !v.fecha && !v.nota && !v.incob) { chk(await sb.from('cob_gest').delete().eq('id', id)); return v; }
   Object.assign(v, conCompromiso(cur, v, r));
   chk(await sb.from('cob_gest').upsert({ id, g: Object.assign({ cliente: r.n, vendedor: r.v }, v), ts: nowIso(), por: QUIEN }));
@@ -109,7 +109,7 @@ async function aplicarRespuestas(items){
     const r = await clienteDe(it.id); if (!r) continue;
     const cur = await gestDe(it.id);
     const prev = { estado: cur.estado || '', fecha: cur.fecha || '' };
-    const nv = { estado: it.estado || cur.estado || '', fecha: it.fecha || cur.fecha || '', nota: cur.nota || '', incob: cur.incob || '' };
+    const nv = { estado: it.estado || cur.estado || '', fecha: it.fecha || cur.fecha || '', nota: cur.nota || '', incob: cur.incob || '', incobMot: cur.incobMot || '' };
     if (it.monto) nv.nota = ((it.resumen || '') + (it.resumen ? ' · ' : '') + fmt_(+it.monto)).slice(0, 200);
     else if (it.resumen) nv.nota = String(it.resumen).slice(0, 200);
     Object.assign(nv, conCompromiso(cur, nv, r));
@@ -276,7 +276,40 @@ async function migrar(d){
   return { clientes: d.data.length, gest: Object.keys(d.G).length, mati: Object.keys(d.M).length, resp: d.R.length, canc: (d.canc||[]).length };
 }
 
-window.COB = { getData, getVersion, saveGestion, saveMati, aplicarRespuestas, saveResp, importarDeuda, importarMaestro, migrar, setMeta, saveReparto };
+
+// ---------- Carga automática (Excel que sube el puente desde Drive) ----------
+function b64aFile(b64, nombre){
+  const bin = atob(b64), u = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  return new File([u], nombre, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+}
+async function autoImportar(){
+  const r = await sb.from('cob_archivos').select('id,tipo,nombre').order('id', { ascending: false }).limit(10);
+  if (r.error || !r.data || !r.data.length) return [];
+  const c = await cfg();
+  if (c.AUTO_LOCK && Date.now() - Date.parse(c.AUTO_LOCK) < 3 * 60e3) return [];
+  const ult = t => r.data.find(x => x.tipo === t);
+  const pend = ['maestro', 'deuda'].map(ult).filter(x => x && x.id > (+c['AUTO_' + x.tipo.toUpperCase() + '_ID'] || 0));
+  if (!pend.length) return [];
+  await setCfg('AUTO_LOCK', new Date().toISOString());
+  const msgs = [];
+  try {
+    for (const x of pend) {
+      const nombre = String(x.nombre).split('|')[0];
+      if (!(x.tipo === 'deuda' && c.ULTIMO_ARCHIVO === nombre && c.AUTO_DEUDA_ID)) {
+        const b = chk(await sb.from('cob_archivos').select('b64').eq('id', x.id).single());
+        const f = b64aFile(b.b64, nombre);
+        const m = x.tipo === 'maestro' ? await importarMaestro(f) : await importarDeuda(f);
+        msgs.push(m);
+        await log('Carga automática: ' + nombre);
+      }
+      await setCfg('AUTO_' + x.tipo.toUpperCase() + '_ID', x.id);
+    }
+  } finally { await setCfg('AUTO_LOCK', ''); }
+  return msgs;
+}
+
+window.COB = { getData, getVersion, saveGestion, saveMati, aplicarRespuestas, saveResp, importarDeuda, importarMaestro, migrar, setMeta, saveReparto, autoImportar };
 
 // ---------- Arranque: con la sesión de la app, carga los datos y después la pantalla ----------
 window.cobArrancar = async function(){
@@ -288,7 +321,7 @@ window.cobArrancar = async function(){
     if (!p || !['jefa','pasante'].includes(p.rol)) { s.textContent = 'Sin acceso'; s.classList.add('err'); return; }
     QUIEN = p.nombre || p.usuario || session.user.email || '';
     window.BOOT = await getData();
-    const sc = document.createElement('script'); sc.src = 'cob-app.js?v=16'; document.body.appendChild(sc);
+    const sc = document.createElement('script'); sc.src = 'cob-app.js?v=17'; document.body.appendChild(sc);
   } catch (e) { s.textContent = 'Error: ' + (e.message || e); s.classList.add('err'); }
 };
 })();

@@ -36,7 +36,7 @@ let tab = 'ANDRES', sortBy = 'total', q = '', vFilt = 'todos', sVend = '';
 let CANC = BOOT.canc || [];
 const TABS = ADMIN ? [{k:'SEG',n:'Seguimiento'},{k:'REP',n:'Reporte'},{k:'MES',n:'Mensual'}].concat(VEND, [{k:'MATI',n:'Matías'},{k:'RESP',n:'Respuestas'},{k:'REPA',n:'Repartidores'}]) : ROLE==='vendedor' ? VEND.filter(v=>v.k===USER.vendedor) : [{k:'MATI',n:'Matías'}];
 const INC_DAYS = BOOT.incDays, RISK_DAYS = BOOT.riskDays, VIEJA_DAYS = BOOT.viejaDays, NUEVA_DAYS = BOOT.nuevaDays;
-const isIncob = r => false; // la solapa de incobrables se sacó: eso se decide en la reunión con Mati
+const isIncob = r => (G[r.id]||{}).incob==='si';   // solo los que se aceptaron en la reunión con Mati
 const isRisk = r => !isIncob(r) && r.d>=RISK_DAYS;
 
 
@@ -144,7 +144,7 @@ function novTags(r){
 function evalLine(r){
   const e = evalComp(r);
   if (e) return `<div class="ev ev-${e.k}"><b>${e.t}</b>${e.pagado>1?` · pagó ${fmt(e.pagado)}`:''} — ${e.q}</div>`;
-  if (isVieja(r) && !(G[r.id]||{}).estado) return `<div class="ev ev-sinfecha"><b>Vieja sin definir</b> — Definir: gestionar con fecha o mandar a Mati.</div>`;
+  if (isVieja(r) && !(G[r.id]||{}).estado) return `<div class="ev ev-sinfecha"><b>Vieja sin definir</b> — Definir: gestionar con fecha, mandar a Mati o proponer incobrable.</div>`;
   return '';
 }
 
@@ -156,7 +156,7 @@ function lastResp(id){
 }
 function rowHTML(r,i){
   const g = G[r.id]||{};
-  const incBtn = '';
+  const incBtn = ADMIN ? incobBtn(r) : '';
   return `<div class="row" data-id="${r.id}" data-e="${g.estado||''}">
     <div class="rk">${i+1}</div>
     <div class="cli"><div class="nm">${esc(r.n)}</div>
@@ -251,7 +251,7 @@ function render(){
   let h;
   view.style.setProperty('--v', vc(tab)[0]); view.style.setProperty('--vbg', vc(tab)[1]);
   if (!DATA.length && tab!=='RESP') { view.innerHTML = `<div class="list"><div class="empty" style="padding:24px 16px">Todavía no hay deuda cargada.${ADMIN?' Tocá <b>↻ Importar Excel de deuda</b> y elegí el por_prioridad más nuevo.':''}</div></div>`; return; }
-  if (tab==='MATI') { view.innerHTML = matiHTML(); restoreFocus(ae); return; }
+  if (tab==='MATI') { view.innerHTML = (ADMIN ? incobSugHTML() : '') + matiHTML(); restoreFocus(ae); return; }
   if (tab==='INCOB') { view.innerHTML = incobHTML(); restoreFocus(ae); return; }
   if (tab==='RESP') { view.innerHTML = respHTML(); restoreFocus(ae); return; }
   if (tab==='SEG') { view.innerHTML = segHTML(); restoreFocus(ae); return; }
@@ -284,7 +284,8 @@ view.addEventListener('click', async e=>{
   const cg = e.target.closest('[data-copyg]'); if (cg){ const t = groupText(cg.dataset.copyg, currentResp()); await copy(t); const o=document.getElementById('cg-'+cg.dataset.copyg); if(o){o.hidden=false; setTimeout(()=>{o.hidden=true},1600);} return; }
   const mf = e.target.closest('[data-mf]'); if (mf){ mFilt=mf.dataset.mf; render(); return; }
   const mc = e.target.closest('[data-mcopy]'); if (mc){ const zi=+mc.dataset.mcopy; const z=matiZones()[zi]; if(z){ await copy(matiText(zi,z)); const o=document.getElementById('mc-'+zi); if(o){o.hidden=false; setTimeout(()=>{o.hidden=true},1600);} } return; }
-  const ib = e.target.closest('[data-inc]'); if (ib){ const id=ib.dataset.id; const cur=Object.assign({estado:'',fecha:'',nota:'',incob:''}, G[id]||{}); cur.incob=ib.dataset.inc; G[id]=cur; save(id,cur); renderTabs(); render(); return; }
+  if (incobClick(e)) return;
+  const ib = e.target.closest('[data-inc]'); if (ib){ const id=ib.dataset.id; const cur=Object.assign({estado:'',fecha:'',nota:'',incob:''}, G[id]||{}); cur.incob=ib.dataset.inc; if (!cur.incob) cur.incobMot=''; G[id]=cur; save(id,cur); renderTabs(); render(); return; }
   const rf = e.target.closest('[data-rf]'); if (rf){ rFilt=rf.dataset.rf; render(); return; }
   const vf = e.target.closest('[data-vf]'); if (vf){ vFilt=vf.dataset.vf; render(); return; }
   if (e.target.id==='copyRep'){ await copy(repTexto()); const o=document.getElementById('repOk'); if(o){o.hidden=false; setTimeout(()=>{o.hidden=true},1600);} return; }
@@ -664,7 +665,7 @@ function compGroupsHTML(rs, conVend){
       <div class="msgbar"><button class="btn ghost" data-copyc="${g.k}" data-cv="${conVend?1:0}">Copiar lista</button><span class="ok" id="cc-${g.k}" hidden>Copiada</span></div>
     </section>`;}).join('')}
     ${sinDef.length?`<section class="grp" style="--g:var(--off)"><h3>Viejas sin definir<span>${sinDef.length} · ${fmt(sinDef.reduce((a,r)=>a+r.ve,0))} venc.</span></h3>
-      <div class="who">Más de ${VIEJA_DAYS} días y sin comentario: definir gestionar o mandar a Mati</div>
+      <div class="who">Más de ${VIEJA_DAYS} días y sin comentario: definir gestionar, mandar a Mati o proponer incobrable</div>
       ${sinDef.slice(0,15).map(r=>`<div class="it"><div><div class="a">${esc(r.n)}</div><div class="b">${conVend?vName(r.v)+' · ':''}venc. ${fmt(r.ve)} · total ${fmt(r.s)}</div></div><div class="d">${r.d} días</div></div>`).join('')}
       ${sinDef.length>15?`<div class="b" style="font-size:12px;color:var(--ink-soft);padding-top:6px">y ${sinDef.length-15} más…</div>`:''}
     </section>`:''}</div>`;
@@ -1288,5 +1289,45 @@ view.addEventListener('input', e=>{
 .repa-tab textarea{width:100%;min-width:200px;border:1px solid var(--line);border-radius:6px;padding:6px 8px;font:inherit;font-weight:600;resize:vertical;background:#fff}
 .repa-tab tr.repa-nuevo td{background:#FFF7CC}
 .repa-tab tr.repa-nuevo textarea{background:#FFF2A8}`; document.head.appendChild(st); })();
+
+// ---------- Incobrable sugerido (se decide en la reunión con Mati) ----------
+var incobAbierto = '';
+function incobBtn(r){
+  const g = G[r.id]||{};
+  if (g.incob==='sug') return `<span class="tag incsug" title="${esc(g.incobMot||'')}">INCOBRABLE SUGERIDO</span><button class="mini" data-inc="" data-id="${r.id}">Quitar sugerencia</button>`;
+  if (incobAbierto===r.id) return `<span class="incf"><input type="text" id="incm-${r.id}" placeholder="¿Por qué es incobrable?" maxlength="200"><button class="mini" data-incok="${r.id}">Pasar a sugerido</button><button class="mini" data-incx="1">Cancelar</button></span>`;
+  return `<button class="mini" data-incp="${r.id}">Proponer incobrable</button>`;
+}
+function incobClick(e){
+  const p = e.target.closest('[data-incp]'); if (p){ incobAbierto = p.dataset.incp; render(); setTimeout(()=>{ const i=document.getElementById('incm-'+incobAbierto); if(i) i.focus(); },0); return true; }
+  if (e.target.closest('[data-incx]')){ incobAbierto=''; render(); return true; }
+  const ok = e.target.closest('[data-incok]'); if (ok){ const id=ok.dataset.incok; const inp=document.getElementById('incm-'+id); const mot=(inp&&inp.value||'').trim();
+    if (!mot){ toast('Escribí el motivo antes de pasarlo a sugerido.'); if(inp) inp.focus(); return true; }
+    const cur=Object.assign({estado:'',fecha:'',nota:'',incob:''}, G[id]||{}); cur.incob='sug'; cur.incobMot=mot; G[id]=cur; incobAbierto=''; save(id,cur); renderTabs(); render(); toast('Quedó como incobrable sugerido para la reunión con Mati.'); return true; }
+  const gm = e.target.closest('[data-incmati]'); if (gm){ const id=gm.dataset.incmati; const cur=Object.assign({estado:'',fecha:'',nota:'',incob:''}, G[id]||{}); cur.incob='no'; cur.estado='es_mati'; G[id]=cur; save(id,cur); renderTabs(); render(); return true; }
+  return false;
+}
+function incobSugHTML(){
+  const byId = Object.fromEntries(DATA.map(r=>[r.id,r]));
+  const sug = DATA.filter(r=>(G[r.id]||{}).incob==='sug').sort((a,b)=>b.s-a.s);
+  const acep = DATA.filter(isIncob).sort((a,b)=>b.s-a.s);
+  const fila = (r, btns) => { const g=G[r.id]||{}; return `<div class="rkrow"><div class="cli"><div class="nm">${esc(r.n)}</div><div class="sub"><span class="vchip" style="background:${vc(r.v)[0]}">${vName(r.v)}</span><span>cód ${r.c}</span><span>${r.d} días</span><span>venc. ${fmt(r.ve)}</span></div>${g.incobMot?`<div class="lr"><b>Motivo:</b> ${esc(g.incobMot)}</div>`:''}</div><div class="num">${fmt(r.s)}</div><div class="incb">${btns(r)}</div></div>`; };
+  let h = `<h2>Incobrables sugeridos para la reunión <span class="h2n">${sug.length} · ${fmt(sug.reduce((a,r)=>a+r.s,0))}</span></h2>
+  <p class="vhint" style="margin:-4px 0 10px">Los propone la jefa desde la solapa de cada vendedor, con el motivo. En la reunión se decide si queda como incobrable o si lo gestiona Mati.</p>
+  <div class="list">${sug.map(r=>fila(r, x=>`<button class="mini" data-inc="si" data-id="${x.id}">Aceptar incobrable</button><button class="mini" data-incmati="${x.id}">Lo gestiona Mati</button>`)).join('') || '<div class="empty" style="padding:14px">No hay incobrables sugeridos.</div>'}</div>`;
+  if (acep.length) h += `<details class="rs-det"><summary>Incobrables aceptados · ${acep.length} · ${fmt(acep.reduce((a,r)=>a+r.s,0))}</summary><div class="list">${acep.map(r=>fila(r, x=>`<button class="mini" data-inc="no" data-id="${x.id}">Devolver a ${vName(x.v)}</button>`)).join('')}</div></details>`;
+  return h;
+}
+(function(){ const st=document.createElement('style'); st.textContent=`.tag.incsug{background:#F3E0DA;color:#7A2E22}
+.incf{display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap}.incf input{border:1px solid var(--line);border-radius:6px;padding:4px 8px;font:inherit;min-width:220px}
+.incb{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}`; document.head.appendChild(st); })();
+
+// ---------- Carga automática del Excel por prioridad y del maestro ----------
+if (ADMIN) setTimeout(async ()=>{
+  if (saving) return;
+  try { saving++; const msgs = await api('autoImportar'); saving--;
+    if (msgs && msgs.length) { toast('Se cargó solo el Excel nuevo de Drive. '+msgs.join(' ')); await recargar(true); } }
+  catch(err){ saving = Math.max(0, saving-1); console.warn('auto', err); }
+}, 1500);
 
 renderTabs(); render();
