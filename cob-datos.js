@@ -42,7 +42,9 @@ async function getData(){
   const [deuda, gest, mati, resp, vend, c] = await Promise.all([
     todo('cob_deuda'), todo('cob_gest'), todo('cob_mati'), todo('cob_resp'), vendedores(), cfg()]);
   const desde = new Date(Date.now() - 14 * 864e5).toLocaleDateString('en-CA', { timeZone: TZ });
-  const canc = await todo('cob_canc', '*', q => q.gte('fecha', desde));
+  const [cancAll, hist] = await Promise.all([todo('cob_canc'), todo('cob_hist')]);
+  const canc = cancAll.filter(x => x.fecha >= desde);
+  let cancPrev = {}; try { cancPrev = JSON.parse(c.CANC_PREVIO || '{}'); } catch(e){}
   const G = {}; gest.forEach(x => G[x.id] = Object.assign({ estado:'', fecha:'', nota:'', incob:'', sComp:null, vComp:null, fComp:'', incumple:0 }, x.g));
   const M = {}; mati.forEach(x => M[x.id] = { res: x.m.res || '', monto: x.m.monto || '', fecha: x.m.fecha || '', nota: x.m.nota || '' });
   return {
@@ -50,6 +52,10 @@ async function getData(){
     data: deuda.map(x => x.r), G, M,
     R: resp.map(x => Object.assign({}, x.x, { _id: x.id })),
     canc: canc.map(x => Object.assign({ fecha: x.fecha }, x.x)),
+    cancAll: cancAll.map(x => Object.assign({ fecha: x.fecha }, x.x)),
+    cancPrev,
+    hist: hist.map(x => Object.assign({ fecha: x.fecha }, x.x)).sort((a, b) => a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0),
+    meta: Number(c.META_TOTAL) || 150000000,
     vend: vend.map(v => ({ k: v.k, n: v.n, c: v.c })),
     fecha: c.FECHA_CORTE || '', importado: c.ULTIMA_IMPORTACION || '', archivo: c.ULTIMO_ARCHIVO || '',
     incDays: Number(c.DIAS_INCOBRABLE) || 365, riskDays: Number(c.DIAS_RIESGO) || 180,
@@ -57,6 +63,7 @@ async function getData(){
     ia: false, version: c.VERSION || '0', hoy: hoy()
   };
 }
+async function setMeta(v){ await setCfg('META_TOTAL', Math.round(Number(v)||0)); await log('Cambió la meta de deuda total a '+v); return true; }
 async function getVersion(){ const d = chk(await sb.from('cob_config').select('valor').eq('clave', 'VERSION').maybeSingle()); return d ? d.valor : '0'; }
 
 // ---------- Escritura (mismas reglas que el script) ----------
@@ -261,7 +268,7 @@ async function migrar(d){
   return { clientes: d.data.length, gest: Object.keys(d.G).length, mati: Object.keys(d.M).length, resp: d.R.length, canc: (d.canc||[]).length };
 }
 
-window.COB = { getData, getVersion, saveGestion, saveMati, aplicarRespuestas, saveResp, importarDeuda, importarMaestro, migrar };
+window.COB = { getData, getVersion, saveGestion, saveMati, aplicarRespuestas, saveResp, importarDeuda, importarMaestro, migrar, setMeta };
 
 // ---------- Arranque: con la sesión de la app, carga los datos y después la pantalla ----------
 window.cobArrancar = async function(){
@@ -273,7 +280,7 @@ window.cobArrancar = async function(){
     if (!p || !['jefa','pasante'].includes(p.rol)) { s.textContent = 'Sin acceso'; s.classList.add('err'); return; }
     QUIEN = p.nombre || p.usuario || session.user.email || '';
     window.BOOT = await getData();
-    const sc = document.createElement('script'); sc.src = 'cob-app.js?v=7'; document.body.appendChild(sc);
+    const sc = document.createElement('script'); sc.src = 'cob-app.js?v=8'; document.body.appendChild(sc);
   } catch (e) { s.textContent = 'Error: ' + (e.message || e); s.classList.add('err'); }
 };
 })();

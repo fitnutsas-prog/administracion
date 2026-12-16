@@ -4,7 +4,7 @@ const VISTA = '', TAB_INICIAL = '';
 let DATA = BOOT.data, G = BOOT.G, R = BOOT.R, M = BOOT.M, VERSION = BOOT.version;
 const USER = BOOT.user, ROLE = USER.rol, ADMIN = ROLE === 'admin';
 const VC = {}; BOOT.vend.forEach(v => VC[v.k] = v.c);
-VC.MATI = ['#5B3A8C','#E7DFF2']; VC.RESP = ['#16233D','#DFE3EA']; VC.INCOB = ['#7A2E22','#F3E0DA']; VC.SEG = ['#2F7A6D','#DCEEE9']; VC.REP = ['#16233D','#DFE3EA'];
+VC.MATI = ['#5B3A8C','#E7DFF2']; VC.RESP = ['#16233D','#DFE3EA']; VC.INCOB = ['#7A2E22','#F3E0DA']; VC.SEG = ['#2F7A6D','#DCEEE9']; VC.REP = ['#16233D','#DFE3EA']; VC.MES = ['#2F5D8A','#DDE7F1'];
 if (!VC.SUPERVISOR) VC.SUPERVISOR = ['#3B4A63','#DFE3EA'];
 const VEND = BOOT.vend.map(v => ({k: v.k, n: v.n}));
 const EST = [
@@ -34,7 +34,7 @@ const canWrite = ROLE === 'admin' || ROLE === 'vendedor';      // comentarios / 
 const canMati = ROLE === 'admin' || ROLE === 'mati';           // resultados de visitas
 let tab = 'ANDRES', sortBy = 'total', q = '', vFilt = 'todos', sVend = '';
 let CANC = BOOT.canc || [];
-const TABS = ADMIN ? [{k:'SEG',n:'Seguimiento'},{k:'REP',n:'Reporte'}].concat(VEND, [{k:'MATI',n:'Matías'},{k:'INCOB',n:'Incobrables'},{k:'RESP',n:'Respuestas'}]) : ROLE==='vendedor' ? VEND.filter(v=>v.k===USER.vendedor) : [{k:'MATI',n:'Matías'}];
+const TABS = ADMIN ? [{k:'SEG',n:'Seguimiento'},{k:'REP',n:'Reporte'},{k:'MES',n:'Mensual'}].concat(VEND, [{k:'MATI',n:'Matías'},{k:'INCOB',n:'Incobrables'},{k:'RESP',n:'Respuestas'}]) : ROLE==='vendedor' ? VEND.filter(v=>v.k===USER.vendedor) : [{k:'MATI',n:'Matías'}];
 const INC_DAYS = BOOT.incDays, RISK_DAYS = BOOT.riskDays, VIEJA_DAYS = BOOT.viejaDays, NUEVA_DAYS = BOOT.nuevaDays;
 const isIncob = r => { const g = G[r.id]||{}; return g.incob==='si' || (g.incob!=='no' && r.d>=INC_DAYS); };
 const isRisk = r => !isIncob(r) && r.d>=RISK_DAYS;
@@ -110,7 +110,7 @@ function api(fn, ...args){ return COB[fn](...args); }
 function renderTabs(){
   if (MATI_MODE || VENDOR_MODE) { tabsEl.hidden = true; return; }
   tabsEl.innerHTML = TABS.map(v=>{
-    const n = v.k==='REP' ? VEND.length : v.k==='SEG' ? DATA.filter(r=>!isIncob(r) && (evalComp(r)||{}).k==='nocumplio').length : v.k==='MATI' ? matiClients().filter(x=>!['cobro','cerro'].includes((M[x.r.id]||{}).res)).length : v.k==='RESP' ? R.filter(x=>!x.gestionada).length : v.k==='INCOB' ? DATA.filter(isIncob).length : DATA.filter(r=>r.v===v.k && !isIncob(r)).length;
+    const n = v.k==='MES' ? [...new Set((BOOT.hist||[]).map(h=>h.fecha.slice(0,7)))].length : v.k==='REP' ? VEND.length : v.k==='SEG' ? DATA.filter(r=>!isIncob(r) && (evalComp(r)||{}).k==='nocumplio').length : v.k==='MATI' ? matiClients().filter(x=>!['cobro','cerro'].includes((M[x.r.id]||{}).res)).length : v.k==='RESP' ? R.filter(x=>!x.gestionada).length : v.k==='INCOB' ? DATA.filter(isIncob).length : DATA.filter(r=>r.v===v.k && !isIncob(r)).length;
     return `<button role="tab" aria-selected="${v.k===tab}" data-t="${v.k}" style="background:${vc(v.k)[0]}">${v.n}<small>${n}</small></button>`;
   }).join('');
 }
@@ -256,7 +256,8 @@ function render(){
   if (tab==='RESP') { view.innerHTML = respHTML(); restoreFocus(ae); return; }
   if (tab==='SEG') { view.innerHTML = segHTML(); restoreFocus(ae); return; }
   if (tab==='REP') { view.innerHTML = repHTML(); restoreFocus(ae); return; }
-  h = summaryHTML() + (ADMIN ? volcarHTML() : '');
+  if (tab==='MES') { view.innerHTML = mesHTML(); restoreFocus(ae); return; }
+  h = summaryHTML() + (ADMIN ? anHTML() + volcarHTML() : '');
   if (tab==='SUPERVISOR') h += supGroupsHTML() + `<h2>Clientes sin vendedor asignado</h2>`;
   h += listHTML() + compGroupsHTML(tabClients(), false) + msgHTML();
   view.innerHTML = h;
@@ -360,6 +361,7 @@ async function saveResp(id, patch){
 // ---------- Actualización automática ----------
 function aplicarDatos(d){
   DATA = d.data; G = d.G; R = d.R; M = d.M; VERSION = d.version; CANC = d.canc || [];
+  BOOT.hist = d.hist || []; BOOT.cancAll = d.cancAll || []; BOOT.cancPrev = d.cancPrev || {}; BOOT.meta = d.meta || BOOT.meta;
   byId = Object.fromEntries(DATA.map(r=>[r.id,r]));
   document.getElementById('fechaCorte').textContent = d.fecha || 'sin importar';
   BOOT.importado = d.importado; BOOT.archivo = d.archivo; headerInfo();
@@ -779,3 +781,238 @@ function repHTML(){
 .rep-tab td.due{color:var(--red);font-weight:600}
 .rep-tab td.ok{color:var(--ok);font-weight:600}
 @media (max-width:640px){.rep-fila{grid-template-columns:80px 1fr 120px}}`; document.head.appendChild(st); })();
+
+
+// ---------- Análisis por vendedor y solapa Mensual (para presentar) ----------
+const MESN = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+const mesNom = m => { const [y,mm] = m.split('-'); return MESN[+mm-1] + ' ' + y; };
+const fmtM = n => '$ ' + (n/1e6).toLocaleString('es-AR',{minimumFractionDigits:1, maximumFractionDigits:1}) + ' M';
+const pct = (a,b) => b ? Math.round(a/b*100) : 0;
+const signo = n => n>1 ? '+' : n<-1 ? '−' : '';
+const HIST = () => BOOT.hist || [];
+// total de la empresa por fecha de corte
+function histTotal(){
+  const o = {};
+  HIST().forEach(h=>{ const x = o[h.fecha] || (o[h.fecha] = {fecha:h.fecha, total:0, vencido:0, clientes:0, incobrables:0});
+    x.total += +h.total||0; x.vencido += +h.vencido||0; x.clientes += +h.clientes||0; x.incobrables += +h.incobrables||0; });
+  return Object.values(o).sort((a,b)=>a.fecha<b.fecha?-1:1);
+}
+const histDe = k => HIST().filter(h=>h.vendedor===k);
+const ultimoDelMes = (pts, m) => { const xs = pts.filter(p=>p.fecha.slice(0,7)===m); return xs[xs.length-1] || null; };
+const primeroDelMes = (pts, m) => pts.find(p=>p.fecha.slice(0,7)===m) || null;
+const mesesHist = () => [...new Set(HIST().map(h=>h.fecha.slice(0,7)))].sort();
+const mesAnt = m => { const [y,mm] = m.split('-').map(Number); return mm===1 ? `${y-1}-12` : `${y}-${String(mm-1).padStart(2,'0')}`; };
+
+// gráfico de líneas en SVG (sin librerías): series [{n,c,pts:[{fecha,y}], fill}]
+function lineas(series, o){
+  o = o || {};
+  const W = 680, H = o.h || 210, L = 58, Rr = 86, T = 14, B = 26;
+  const todos = series.flatMap(s=>s.pts);
+  if (todos.length < 2) return `<div class="empty" style="padding:14px">Todavía no hay suficientes cortes guardados para el gráfico.</div>`;
+  const ts = f => Date.parse(f+'T12:00:00');
+  const x0 = Math.min(...todos.map(p=>ts(p.fecha))), x1 = Math.max(...todos.map(p=>ts(p.fecha)));
+  let ymax = Math.max(...todos.map(p=>p.y), o.meta||0) * 1.08 || 1;
+  const paso = Math.pow(10, Math.floor(Math.log10(ymax/4))); const st = Math.ceil(ymax/4/paso)*paso; ymax = st*4;
+  const X = f => L + (x1===x0 ? 0 : (ts(f)-x0)/(x1-x0)*(W-L-Rr)), Y = v => T + (1 - v/ymax)*(H-T-B);
+  let g = '';
+  for (let i=0;i<=4;i++){ const v = st*i; g += `<line x1="${L}" x2="${W-Rr}" y1="${Y(v)}" y2="${Y(v)}" class="ln-grid"/><text x="${L-6}" y="${Y(v)+4}" class="ln-ax" text-anchor="end">${fmtM(v).replace('$ ','')}</text>`; }
+  // marcas de mes
+  const meses = [...new Set(todos.map(p=>p.fecha.slice(0,7)))].sort();
+  meses.forEach(m=>{ const f = todos.map(p=>p.fecha).filter(f=>f.slice(0,7)===m).sort()[0]; const xx = X(f);
+    g += `<line x1="${xx}" x2="${xx}" y1="${T}" y2="${H-B}" class="ln-mes"/><text x="${xx+4}" y="${H-8}" class="ln-ax">${MESN[+m.slice(5)-1].slice(0,3)}</text>`; });
+  if (o.meta) g += `<line x1="${L}" x2="${W-Rr}" y1="${Y(o.meta)}" y2="${Y(o.meta)}" class="ln-meta"/><text x="${W-Rr+6}" y="${Y(o.meta)+4}" class="ln-lab" style="fill:var(--ok)">Meta ${fmtM(o.meta)}</text>`;
+  const labs = [];
+  series.forEach(s=>{
+    const p = s.pts.slice().sort((a,b)=>a.fecha<b.fecha?-1:1); if (!p.length) return;
+    const d = p.map((q,i)=>`${i?'L':'M'}${X(q.fecha).toFixed(1)},${Y(q.y).toFixed(1)}`).join('');
+    if (s.fill) g += `<path d="${d}L${X(p[p.length-1].fecha).toFixed(1)},${Y(0)}L${X(p[0].fecha).toFixed(1)},${Y(0)}Z" fill="${s.c}" opacity=".10"/>`;
+    g += `<path d="${d}" fill="none" stroke="${s.c}" stroke-width="2.2" stroke-linejoin="round"/>`;
+    p.forEach(q=>{ g += `<circle cx="${X(q.fecha)}" cy="${Y(q.y)}" r="2.4" fill="${s.c}"><title>${fshort(q.fecha)} · ${s.n}: ${fmt(q.y)}</title></circle>`; });
+    const u = p[p.length-1]; labs.push({y:Y(u.y), x:X(u.fecha), t:`${s.n} ${fmtM(u.y)}`, c:s.c});
+  });
+  labs.sort((a,b)=>a.y-b.y); for (let i=1;i<labs.length;i++) if (labs[i].y-labs[i-1].y<14) labs[i].y = labs[i-1].y+14;
+  labs.forEach(l=>{ g += `<text x="${l.x+6}" y="${l.y+4}" class="ln-lab" style="fill:${l.c}">${esc(l.t)}</text>`; });
+  return `<svg class="ln" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(o.titulo||'Evolución')}">${g}</svg>`;
+}
+// barras horizontales simples: [{t, v, c, sub}]
+function barras(items, total){
+  const max = Math.max(1, ...items.map(i=>i.v));
+  return `<div class="an-bars">${items.map(i=>`<div class="an-b"><span class="an-bt">${esc(i.t)}</span><span class="an-bb"><span style="width:${i.v/max*100}%;background:${i.c}"></span></span><span class="an-bv">${fmtM(i.v)}<small>${total?pct(i.v,total)+'%':''}${i.sub?' · '+i.sub:''}</small></span></div>`).join('')}</div>`;
+}
+
+// ---- panel de análisis en la solapa de cada vendedor ----
+let anAbierto = true; try { anAbierto = localStorage.getItem('cob_an') !== '0'; } catch(e){}
+function anHTML(){
+  const k = tab, c = vc(k), rs = DATA.filter(r=>r.v===k && !isIncob(r));
+  if (!rs.length) return '';
+  const tot = rs.reduce((a,r)=>a+r.s,0), ven = rs.reduce((a,r)=>a+r.ve,0);
+  const h = histDe(k).map(x=>({fecha:x.fecha, total:+x.total, vencido:+x.vencido}));
+  // cómo viene en el mes: contra el último corte del mes anterior
+  const mes = TODAY.slice(0,7), ant = ultimoDelMes(h, mesAnt(mes)), act = h[h.length-1];
+  let tend = '';
+  if (ant && act) { const dv = act.vencido-ant.vencido, dt = act.total-ant.total;
+    tend = `<p class="an-txt">En ${MESN[+mes.slice(5)-1]}, contra el cierre de ${MESN[+mesAnt(mes).slice(5)-1]} (${fshort(ant.fecha)}): deuda total <b class="${dt>1?'due':'okc'}">${signo(dt)}${fmtM(Math.abs(dt))}</b>, vencida <b class="${dv>1?'due':'okc'}">${signo(dv)}${fmtM(Math.abs(dv))}</b>.</p>`; }
+  // antigüedad
+  const BK = [[0,30,'Hasta 30 días'],[31,60,'31 a 60 días'],[61,90,'61 a 90 días'],[91,180,'91 a 180 días'],[181,1e9,'Más de 180 días']];
+  const ag = BK.map(([a,b,t],i)=>{ const xs = rs.filter(r=>r.d>=a && r.d<=b); return {t, v:xs.reduce((s,r)=>s+r.s,0), sub: xs.length+' cl.', c: ['#3C7A4E','#8E9F4B','#C9A13A','#C1622B','#B5402C'][i]}; });
+  // en qué está cada peso de deuda (comentario)
+  const est = {}; rs.forEach(r=>{ const e = (G[r.id]||{}).estado || ''; est[e] = est[e] || {v:0,n:0}; est[e].v += r.s; est[e].n++; });
+  const estI = Object.keys(est).map(e=>({t: e ? ESTL[e] : 'Sin comentario', v: est[e].v, sub: est[e].n+' cl.', c: e ? c[0] : '#B5402C'})).sort((a,b)=>b.v-a.v);
+  // concentración
+  const top = rs.slice().sort((a,b)=>b.s-a.s).slice(0,5); const topS = top.reduce((a,r)=>a+r.s,0);
+  // compromisos
+  const ev = rs.map(evalComp).filter(Boolean); const cnt = k2 => ev.filter(e=>e.k===k2).length;
+  const comp = ev.length ? `<p class="an-txt">Compromisos de pago: <b>${ev.length}</b> · pagaron <b class="okc">${cnt('pago')}</b> · pagaron una parte <b>${cnt('parcial')}</b> · no cumplieron <b class="${cnt('nocumplio')?'due':''}">${cnt('nocumplio')}</b> · sin fecha <b>${cnt('sinfecha')}</b> · en plazo <b>${ev.length-cnt('pago')-cnt('parcial')-cnt('nocumplio')-cnt('sinfecha')}</b>.</p>` : '';
+  const viejo = rs.filter(r=>r.d>90).reduce((a,r)=>a+r.s,0);
+  return `<details class="an" ${anAbierto?'open':''} id="anBox"><summary>Análisis de ${esc(vName(k))}</summary>
+    <div class="an-grid">
+      <div class="an-card an-wide"><h3>Cómo vino su deuda</h3>${lineas([{n:'Total',c:c[0],pts:h.map(x=>({fecha:x.fecha,y:x.total})),fill:true},{n:'Vencida',c:'#B5402C',pts:h.map(x=>({fecha:x.fecha,y:x.vencido}))}],{titulo:'Deuda de '+vName(k)})}${tend}</div>
+      <div class="an-card"><h3>Antigüedad de la deuda</h3>${barras(ag, tot)}<p class="an-txt">${pct(viejo,tot)}% de su deuda tiene más de 90 días.</p></div>
+      <div class="an-card"><h3>En qué está cada cliente</h3>${barras(estI, tot)}</div>
+      <div class="an-card"><h3>Los 5 que más deben</h3><div class="an-top">${top.map(r=>`<div><span>${esc(r.n)}</span><b>${fmtM(r.s)}</b></div>`).join('')}</div><p class="an-txt">Son el <b>${pct(topS,tot)}%</b> de su deuda (${fmtM(topS)} de ${fmtM(tot)}). Vencido: ${pct(ven,tot)}%.</p>${comp}</div>
+    </div></details>`;
+}
+
+// ---- solapa Mensual ----
+let mesSel = '';
+function cancMes(m){
+  const o = {}; // por vendedor {n, s}
+  const prev = (BOOT.cancPrev||{})[m];
+  if (prev) Object.keys(prev).forEach(v=>o[v] = {n:prev[v].n, s:prev[v].s});
+  (BOOT.cancAll||[]).filter(x=>x.fecha.slice(0,7)===m).forEach(x=>{ if (prev) return; const v = x.v; o[v] = o[v]||{n:0,s:0}; o[v].n++; o[v].s += +x.s||0; });
+  return o;
+}
+function mesDatos(m){
+  const fil = VEND.map(v=>{
+    const h = histDe(v.k).map(x=>({fecha:x.fecha,total:+x.total,vencido:+x.vencido,clientes:+x.clientes,inc:+x.incobrables}));
+    const fin = ultimoDelMes(h, m), ini = ultimoDelMes(h, mesAnt(m)) || primeroDelMes(h, m);
+    const cc = cancMes(m)[v.k] || {n:0,s:0};
+    return {k:v.k, n:v.n, fin, ini, canc: cc, dT: fin&&ini ? fin.total-ini.total : 0, dV: fin&&ini ? fin.vencido-ini.vencido : 0};
+  }).filter(f=>f.fin);
+  const sum = (sel)=>fil.reduce((a,f)=>a+(sel(f)||0),0);
+  const T = {fin: sum(f=>f.fin.total), finV: sum(f=>f.fin.vencido), ini: sum(f=>f.ini&&f.ini.total), iniV: sum(f=>f.ini&&f.ini.vencido),
+    cli: sum(f=>f.fin.clientes), inc: sum(f=>f.fin.inc), canc: sum(f=>f.canc.s), cancN: sum(f=>f.canc.n)};
+  const tot = histTotal(); const fF = ultimoDelMes(tot, m), fI = ultimoDelMes(tot, mesAnt(m)) || primeroDelMes(tot, m);
+  return {fil, T, fechaFin: fF && fF.fecha, fechaIni: fI && fI.fecha, desdeInicio: !ultimoDelMes(tot, mesAnt(m))};
+}
+function conclusiones(m, d){
+  const out = [], meta = BOOT.meta, T = d.T;
+  const dT = T.fin - T.ini;
+  out.push(`La deuda total ${dT>1?'subió':'bajó'} ${fmtM(Math.abs(dT))} (${signo(dT)}${Math.abs(pct(dT,T.ini))}%) y cerró en ${fmtM(T.fin)}.`);
+  out.push(T.fin <= meta ? `Está ${fmtM(meta-T.fin)} por debajo de la meta de ${fmtM(meta)}.` : `Faltan ${fmtM(T.fin-meta)} para llegar a la meta de ${fmtM(meta)}.`);
+  out.push(`El ${pct(T.finV,T.fin)}% de la deuda está vencida (${fmtM(T.finV)})${T.iniV?`, ${T.finV-T.iniV>1?'más':'menos'} que el ${pct(T.iniV,T.ini)}% del corte anterior`:''}.`);
+  const ord = d.fil.filter(f=>f.ini).slice().sort((a,b)=>a.dT-b.dT);
+  if (ord.length){ const b = ord[0], w = ord[ord.length-1];
+    if (b.dT < -1) out.push(`El que más bajó fue ${b.n}: ${fmtM(Math.abs(b.dT))} menos.`);
+    if (w.dT > 1) out.push(`El que más subió fue ${w.n}: ${fmtM(w.dT)} más. Conviene revisarlo en la reunión.`); }
+  const conc = d.fil.slice().sort((a,b)=>b.fin.total-a.fin.total)[0];
+  if (conc) out.push(`${conc.n} concentra el ${pct(conc.fin.total,T.fin)}% de la deuda total.`);
+  if (T.canc) out.push(`Se cancelaron ${T.cancN} cuentas por ${fmtM(T.canc)} (clientes que quedaron en cero).`);
+  if (m === TODAY.slice(0,7)) { const ev = DATA.filter(r=>!isIncob(r)).map(evalComp).filter(Boolean); const nc = ev.filter(e=>e.k==='nocumplio').length;
+    if (ev.length) out.push(`Hoy hay ${ev.length} compromisos de pago: ${ev.filter(e=>e.k==='pago'||e.k==='parcial').length} ya pagaron todo o una parte y ${nc} no cumplieron.`); }
+  return out;
+}
+function mesHTML(){
+  const ms = mesesHist(); if (!ms.length) return `<div class="list"><div class="empty" style="padding:24px 16px">Todavía no hay cortes guardados.</div></div>`;
+  if (!mesSel || !ms.includes(mesSel)) mesSel = ms[ms.length-1];
+  const m = mesSel, d = mesDatos(m), T = d.T, meta = BOOT.meta;
+  const tot = histTotal(); const enCurso = m === TODAY.slice(0,7);
+  const dT = T.fin-T.ini, dV = T.finV-T.iniV;
+  // cierres de cada mes para la tabla de evolución
+  const evo = ms.map(mm=>{ const u = ultimoDelMes(tot, mm); const cc = Object.values(cancMes(mm)).reduce((a,x)=>a+x.s,0); return {m:mm, u, cc}; });
+  const td = (v,cls)=>`<td class="${cls||''}">${v}</td>`;
+  return `<div class="mes-head"><label>Mes <select id="mesSel">${ms.map(x=>`<option value="${x}" ${x===m?'selected':''}>${mesNom(x)}</option>`).join('')}</select></label>
+      <span class="vhint">${enCurso?'Mes en curso: ':'Cierre: '}último corte ${fshort(d.fechaFin)} · comparado con ${d.desdeInicio?'el primer corte del mes':'el cierre del mes anterior'} (${fshort(d.fechaIni)})</span>
+      <span class="mes-acc"><button class="btn" id="copyMes">Copiar informe</button><button class="btn" id="printMes">Imprimir o guardar PDF</button><span class="ok" id="mesOk" hidden>Copiado</span></span></div>
+    <div class="print-only"><h1>Cuentas corrientes · ${mesNom(m)}</h1><p class="meta">FitNut SAS · corte ${fshort(d.fechaFin)}</p></div>
+    <div class="summary">
+      <div><span class="k">Deuda total</span><span class="v">${fmtM(T.fin)}</span></div>
+      <div><span class="k">Contra ${d.desdeInicio?'inicio del mes':'mes anterior'}</span><span class="v ${dT>1?'due':'okc'}">${signo(dT)}${fmtM(Math.abs(dT))} <small>(${signo(dT)}${Math.abs(pct(dT,T.ini))}%)</small></span></div>
+      <div><span class="k">Vencida</span><span class="v due">${fmtM(T.finV)} <small>${pct(T.finV,T.fin)}%</small></span></div>
+      <div><span class="k">Meta</span><span class="v ${T.fin<=meta?'okc':'due'}">${fmtM(meta)} <small>${T.fin<=meta?'cumplida':'faltan '+fmtM(T.fin-meta)}</small></span></div>
+      <div><span class="k">Cuentas canceladas</span><span class="v okc">${T.cancN} · ${fmtM(T.canc)}</span></div>
+      <div><span class="k">Clientes con deuda</span><span class="v">${T.cli}</span></div>
+    </div>
+    <h2>Evolución de la deuda de la empresa</h2>
+    <div class="an-card an-wide">${lineas([{n:'Total',c:'#16233D',pts:tot.map(x=>({fecha:x.fecha,y:x.total})),fill:true},{n:'Vencida',c:'#B5402C',pts:tot.map(x=>({fecha:x.fecha,y:x.vencido}))}],{meta, h:240, titulo:'Deuda total de la empresa'})}
+      <p class="an-txt">Meta de deuda total: <input id="metaIn" inputmode="numeric" value="${Math.round(meta/1e6)}" size="5"> millones <span class="ok" id="metaOk" hidden>Guardado</span></p></div>
+    <h2>Lo más importante</h2>
+    <ul class="mes-conc">${conclusiones(m,d).map(t=>`<li>${esc(t)}</li>`).join('')}</ul>
+    <h2>Por vendedor</h2>
+    <div class="list rep-tab"><table><thead><tr><th>Vendedor</th><th>${d.desdeInicio?'Inicio':'Cierre ant.'}</th><th>Cierre</th><th>Variación</th><th>Vencida</th><th>% venc.</th><th>Var. vencida</th><th>Canceladas</th><th>Clientes</th></tr></thead><tbody>
+    ${d.fil.map(f=>`<tr data-repv="${f.k}"><td><span class="vchip" style="background:${vc(f.k)[0]}">${esc(f.n)}</span></td>${td(f.ini?fmtM(f.ini.total):'—')}${td(fmtM(f.fin.total))}${td(signo(f.dT)+fmtM(Math.abs(f.dT)), f.dT>1?'due':f.dT<-1?'ok':'')}${td(fmtM(f.fin.vencido))}${td(pct(f.fin.vencido,f.fin.total)+'%')}${td(signo(f.dV)+fmtM(Math.abs(f.dV)), f.dV>1?'due':f.dV<-1?'ok':'')}${td(f.canc.n?f.canc.n+' · '+fmtM(f.canc.s):'—')}${td(f.fin.clientes)}</tr>`).join('')}
+    <tr class="tot"><td>Total</td>${td(fmtM(T.ini))}${td(fmtM(T.fin))}${td(signo(dT)+fmtM(Math.abs(dT)), dT>1?'due':dT<-1?'ok':'')}${td(fmtM(T.finV))}${td(pct(T.finV,T.fin)+'%')}${td(signo(dV)+fmtM(Math.abs(dV)), dV>1?'due':dV<-1?'ok':'')}${td(T.cancN+' · '+fmtM(T.canc))}${td(T.cli)}</tr>
+    </tbody></table></div>
+    <h2>Variación de cada vendedor en el mes</h2>${barrasVar(d.fil)}
+    <h2>Cierre de cada mes</h2>
+    <div class="list rep-tab"><table><thead><tr><th>Mes</th><th>Último corte</th><th>Deuda total</th><th>Vencida</th><th>% venc.</th><th>Canceladas</th><th>Contra la meta</th></tr></thead><tbody>
+    ${evo.map(e=>`<tr><td>${mesNom(e.m)}</td>${td(fshort(e.u.fecha))}${td(fmtM(e.u.total))}${td(fmtM(e.u.vencido))}${td(pct(e.u.vencido,e.u.total)+'%')}${td(e.cc?fmtM(e.cc):'—')}${td((e.u.total<=meta?'−':'+')+fmtM(Math.abs(e.u.total-meta)), e.u.total<=meta?'ok':'due')}</tr>`).join('')}
+    </tbody></table></div>
+    <p class="vhint" style="margin-top:10px">Los datos de octubre arrancan el 15/10, cuando se empezó a guardar el historial. "Canceladas" son las cuentas que tenían deuda y quedaron en cero; los pagos parciales se ven en la variación.</p>`;
+}
+function barrasVar(fil){
+  const xs = fil.filter(f=>f.ini); const max = Math.max(1, ...xs.map(f=>Math.abs(f.dT)));
+  return `<div class="rep-graf">${xs.sort((a,b)=>a.dT-b.dT).map(f=>`<div class="var-f"><span class="rep-n">${esc(f.n)}</span><span class="var-b"><span class="var-neg">${f.dT<0?`<i style="width:${Math.abs(f.dT)/max*100}%"></i>`:''}</span><span class="var-pos">${f.dT>0?`<i style="width:${f.dT/max*100}%"></i>`:''}</span></span><span class="rep-v ${f.dT>1?'due':'okc'}">${signo(f.dT)}${fmtM(Math.abs(f.dT))}</span></div>`).join('')}
+    <div class="rep-ley"><span><i style="background:var(--ok)"></i>Bajó la deuda</span><span><i style="background:var(--red)"></i>Subió la deuda</span></div></div>`;
+}
+function mesTexto(){
+  const m = mesSel, d = mesDatos(m), T = d.T;
+  return `Cuentas corrientes · ${mesNom(m)} (corte ${fshort(d.fechaFin)})\n\nDeuda total ${fmtM(T.fin)} · vencida ${fmtM(T.finV)} (${pct(T.finV,T.fin)}%)\n\n` +
+    conclusiones(m,d).map(t=>'• '+t).join('\n') + '\n\nPor vendedor:\n' +
+    d.fil.map(f=>`${f.n}: ${fmtM(f.fin.total)} (${signo(f.dT)}${fmtM(Math.abs(f.dT))}) · vencida ${fmtM(f.fin.vencido)} (${pct(f.fin.vencido,f.fin.total)}%)${f.canc.n?` · ${f.canc.n} canceladas por ${fmtM(f.canc.s)}`:''}`).join('\n');
+}
+view.addEventListener('click', async e=>{
+  if (e.target.closest('#anBox > summary')) { setTimeout(()=>{ const b=document.getElementById('anBox'); anAbierto = !!(b&&b.open); try{localStorage.setItem('cob_an', anAbierto?'1':'0')}catch(err){} },0); return; }
+  if (e.target.id==='copyMes'){ await copy(mesTexto()); const o=document.getElementById('mesOk'); if(o){o.hidden=false; setTimeout(()=>{o.hidden=true},1600);} return; }
+  if (e.target.id==='printMes'){ window.print(); return; }
+});
+view.addEventListener('change', async e=>{
+  if (e.target.id==='mesSel'){ mesSel = e.target.value; render(); return; }
+  if (e.target.id==='metaIn'){ const v = Number(String(e.target.value).replace(',','.')); if (!(v>0)) return; BOOT.meta = Math.round(v*1e6);
+    try { await api('setMeta', BOOT.meta); const o=document.getElementById('metaOk'); render(); const o2=document.getElementById('metaOk'); if(o2){o2.hidden=false; setTimeout(()=>{o2.hidden=true},1600);} } catch(err){ toast('No se pudo guardar la meta'); } }
+});
+(function(){ const st=document.createElement('style'); st.textContent=`
+.an{margin:14px 0 6px;background:var(--paper-raised);border:1px solid var(--line);border-left:4px solid var(--v);border-radius:8px;padding:6px 14px 12px}
+.an>summary{cursor:pointer;font-family:var(--f-display);font-weight:700;font-size:17px;color:var(--v);padding:8px 0}
+.an-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.an-card{background:var(--paper-raised);border:1px solid var(--line);border-radius:8px;padding:10px 12px;min-width:0}
+.an .an-card{background:#fff}
+.an-wide{grid-column:1/-1}
+.an-card h3{margin:0 0 8px;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--ink-soft)}
+.an-txt{font-size:13px;color:var(--ink);margin:8px 0 0}
+.an-txt input{font:inherit;width:70px;padding:3px 6px;border:1px solid var(--line);border-radius:4px;text-align:right}
+.okc{color:var(--ok)} b.due,.v.due{color:var(--red)}
+.an-bars{display:grid;gap:6px}
+.an-b{display:grid;grid-template-columns:118px 1fr 96px;gap:8px;align-items:center;font-size:12.5px}
+.an-bb{height:14px;background:var(--off-bg);border-radius:3px;overflow:hidden;display:block}
+.an-bb span{display:block;height:100%}
+.an-bv{font-family:var(--f-num);font-size:12px;text-align:right}
+.an-bv small{display:block;color:var(--ink-soft);font-size:10.5px}
+.an-top div{display:flex;justify-content:space-between;gap:8px;font-size:12.5px;padding:3px 0;border-bottom:1px dashed var(--line)}
+.an-top span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.an-top b{font-family:var(--f-num);font-weight:600}
+svg.ln{width:100%;height:auto;display:block}
+.ln-grid{stroke:var(--line);stroke-width:1}
+.ln-mes{stroke:var(--line);stroke-dasharray:3 3}
+.ln-meta{stroke:var(--ok);stroke-width:1.5;stroke-dasharray:6 4}
+.ln-ax{font:10.5px var(--f-num);fill:var(--ink-soft)}
+.ln-lab{font:600 11px var(--f-body)}
+.mes-head{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin:6px 0 12px}
+.mes-head select{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:#fff;text-transform:capitalize}
+.mes-acc{margin-left:auto;display:flex;gap:8px;align-items:center}
+.mes-conc{background:var(--paper-raised);border:1px solid var(--line);border-radius:8px;padding:12px 14px 12px 30px;margin:0;display:grid;gap:6px;font-size:14px}
+.rep-tab tr.tot td{font-weight:700;border-top:2px solid var(--ink)}
+.var-f{display:grid;grid-template-columns:110px 1fr 120px;gap:12px;align-items:center}
+.var-b{display:grid;grid-template-columns:1fr 1fr;height:18px}
+.var-neg{display:flex;justify-content:flex-end;border-right:1.5px solid var(--ink)}
+.var-neg i{display:block;height:100%;background:var(--ok);border-radius:3px 0 0 3px}
+.var-pos i{display:block;height:100%;background:var(--red);border-radius:0 3px 3px 0}
+.print-only{display:none}
+@media (max-width:820px){.an-grid{grid-template-columns:1fr}.an-b{grid-template-columns:96px 1fr 84px}}
+@media print{
+  header.top,nav.tabs,.mes-head,#metaIn,.an-txt:has(#metaIn),#toast,.save{display:none!important}
+  .print-only{display:block}
+  body{background:#fff;font-size:12px} .wrap{padding:0;max-width:none}
+  .summary,.an-card,.rep-tab,.rep-graf,.mes-conc{break-inside:avoid}
+  .rep-tab tr[data-repv]{cursor:default}
+}`; document.head.appendChild(st); })();
