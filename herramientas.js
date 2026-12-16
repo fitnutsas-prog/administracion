@@ -69,3 +69,53 @@ async function verPedidos(c, h) {
   dibujar();
 }
 function kpi(t, v) { return el('div', { class: 'kpi' }, el('span', { class: 'kpi-n' }, v ?? '—'), el('span', { class: 'kpi-t' }, t)); }
+
+// ───────── Cobranzas por Vendedor ─────────
+const ESTADOS_COB = { '': 'Sin gestión', gestionar: 'A gestionar', pago: 'Pago', boleta: 'Boleta', vico: 'Vico', gon: 'Gonzalo', ir_mati: 'Para Mati', es_mati: 'De Mati' };
+const nomEstado = e => ESTADOS_COB[e || ''] || e;
+const fechaAR = f => f ? String(f).slice(0, 10).split('-').reverse().join('/') : '';
+async function verCobranzas(c, h) {
+  cargando(c);
+  let d;
+  try { d = await datosScript(h); } catch (e) { return errorDatos(c, h, e); }
+  const G = d.G || {};
+  const nomV = k => (d.vend || []).find(v => v.k === k)?.n || k;
+  let vend = '', est = '', buscar = '';
+  const filas = () => d.data.map(r => ({ ...r, g: G[r.id] || {} }))
+    .filter(r => (!vend || r.v === vend) && (!est || (r.g.estado || '') === est) &&
+      (!buscar || r.n.toLowerCase().includes(buscar)))
+    .sort((a, b) => b.ve - a.ve);
+  const cuerpo = el('div');
+  function dibujar() {
+    const fs = filas();
+    const sum = k => fs.reduce((t, r) => t + (Number(r[k]) || 0), 0);
+    const porVend = {};
+    d.data.forEach(r => { const p = porVend[r.v] ||= { v: r.v, n: 0, s: 0, ve: 0, viejos: 0 }; p.n++; p.s += r.s; p.ve += r.ve; if (r.d > d.riskDays) p.viejos++; });
+    cuerpo.replaceChildren(
+      el('div', { class: 'kpis' }, kpi('Clientes con deuda', fs.length), kpi('Saldo', pesos(sum('s'))), kpi('Vencido', pesos(sum('ve'))),
+        kpi('Más de ' + d.riskDays + ' días', fs.filter(r => r.d > d.riskDays).length)),
+      vend ? null : el('div', { class: 'tarjeta' }, el('h2', { style: 'margin-top:0' }, 'Por vendedor'),
+        tabla([{ t: 'Vendedor', f: p => nomV(p.v) }, { t: 'Clientes', k: 'n', num: 1 }, { t: 'Saldo', f: p => pesos(p.s), num: 1 },
+          { t: 'Vencido', f: p => pesos(p.ve), num: 1 }, { t: '+' + d.riskDays + ' días', k: 'viejos', num: 1 }],
+          Object.values(porVend).sort((a, b) => b.ve - a.ve))),
+      el('div', { class: 'tarjeta' }, el('h2', { style: 'margin-top:0' }, 'Clientes'),
+        tabla([{ t: 'Cliente', f: r => r.n }, { t: 'Vendedor', f: r => nomV(r.v) }, { t: 'Vencido', f: r => pesos(r.ve), num: 1 },
+          { t: 'Saldo', f: r => pesos(r.s), num: 1 }, { t: 'Días', k: 'd', num: 1 }, { t: 'Gestión', f: r => nomEstado(r.g.estado) },
+          { t: 'Compromiso', f: r => r.g.vComp ? pesos(r.g.vComp) + ' ' + fechaAR(r.g.fComp) : '' }, { t: 'Nota', f: r => r.g.nota || '' }],
+          fs.slice(0, 200)),
+        fs.length > 200 ? el('p', { class: 'fuente' }, 'Muestro los 200 con más vencido. Usá los filtros para ver el resto.') : null),
+      el('details', { class: 'tarjeta' }, el('summary', {}, 'Cancelaron la deuda (' + (d.canc || []).length + ')'),
+        tabla([{ t: 'Fecha', f: r => fechaAR(r.fecha) }, { t: 'Cliente', k: 'n' }, { t: 'Vendedor', f: r => nomV(r.v) },
+          { t: 'Vencido que tenía', f: r => pesos(r.ve), num: 1 }, { t: 'Gestión', f: r => nomEstado(r.estado) }],
+          [...(d.canc || [])].sort((a, b) => String(b.fecha).localeCompare(String(a.fecha))))));
+  }
+  const selV = el('select', { onchange: e => { vend = e.target.value; dibujar(); } },
+    el('option', { value: '' }, 'Todos los vendedores'), (d.vend || []).map(v => el('option', { value: v.k }, v.n)));
+  const selE = el('select', { onchange: e => { est = e.target.value; dibujar(); } },
+    el('option', { value: '' }, 'Todas las gestiones'), Object.entries(ESTADOS_COB).map(([k, t]) => k ? el('option', { value: k }, t) : null));
+  const busc = el('input', { placeholder: 'Buscar cliente', oninput: e => { buscar = e.target.value.trim().toLowerCase(); dibujar(); } });
+  c.replaceChildren(
+    el('p', { class: 'fuente' }, 'Deuda importada de Chess el ' + (d.importado || d.fecha) + '.'),
+    el('div', { class: 'form-linea' }, selV, selE, busc), cuerpo, pieOriginal(h));
+  dibujar();
+}
