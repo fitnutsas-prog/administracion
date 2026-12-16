@@ -34,7 +34,7 @@ const canWrite = ROLE === 'admin' || ROLE === 'vendedor';      // comentarios / 
 const canMati = ROLE === 'admin' || ROLE === 'mati';           // resultados de visitas
 let tab = 'ANDRES', sortBy = 'total', q = '', vFilt = 'todos', sVend = '';
 let CANC = BOOT.canc || [];
-const TABS = ADMIN ? [{k:'SEG',n:'Seguimiento'},{k:'REP',n:'Reporte'},{k:'MES',n:'Mensual'}].concat(VEND, [{k:'MATI',n:'Matías'},{k:'RESP',n:'Respuestas'},{k:'REPA',n:'Repartidores'}]) : ROLE==='vendedor' ? VEND.filter(v=>v.k===USER.vendedor) : [{k:'MATI',n:'Matías'}];
+const TABS = ADMIN ? [{k:'REP',n:'Reporte'},{k:'MES',n:'Mensual'}].concat(VEND, [{k:'MATI',n:'Matías'},{k:'RESP',n:'Respuestas'},{k:'REPA',n:'Repartidores'}]) : ROLE==='vendedor' ? VEND.filter(v=>v.k===USER.vendedor) : [{k:'MATI',n:'Matías'}];
 const INC_DAYS = BOOT.incDays, RISK_DAYS = BOOT.riskDays, VIEJA_DAYS = BOOT.viejaDays, NUEVA_DAYS = BOOT.nuevaDays;
 const isIncob = r => (G[r.id]||{}).incob==='si';   // solo los que se aceptaron en la reunión con Mati
 const isRisk = r => !isIncob(r) && r.d>=RISK_DAYS;
