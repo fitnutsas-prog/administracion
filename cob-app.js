@@ -4,7 +4,7 @@ const VISTA = '', TAB_INICIAL = '';
 let DATA = BOOT.data, G = BOOT.G, R = BOOT.R, M = BOOT.M, VERSION = BOOT.version;
 const USER = BOOT.user, ROLE = USER.rol, ADMIN = ROLE === 'admin';
 const VC = {}; BOOT.vend.forEach(v => VC[v.k] = v.c);
-VC.MATI = ['#5B3A8C','#E7DFF2']; VC.RESP = ['#16233D','#DFE3EA']; VC.INCOB = ['#7A2E22','#F3E0DA']; VC.SEG = ['#2F7A6D','#DCEEE9']; VC.REP = ['#16233D','#DFE3EA']; VC.MES = ['#2F5D8A','#DDE7F1'];
+VC.MATI = ['#5B3A8C','#E7DFF2']; VC.RESP = ['#16233D','#DFE3EA']; VC.INCOB = ['#7A2E22','#F3E0DA']; VC.SEG = ['#2F7A6D','#DCEEE9']; VC.REP = ['#16233D','#DFE3EA']; VC.MES = ['#2F5D8A','#DDE7F1']; VC.REPA = ['#4A5D3A','#E3EADB'];
 if (!VC.SUPERVISOR) VC.SUPERVISOR = ['#3B4A63','#DFE3EA'];
 const VEND = BOOT.vend.map(v => ({k: v.k, n: v.n}));
 const EST = [
@@ -34,7 +34,7 @@ const canWrite = ROLE === 'admin' || ROLE === 'vendedor';      // comentarios / 
 const canMati = ROLE === 'admin' || ROLE === 'mati';           // resultados de visitas
 let tab = 'ANDRES', sortBy = 'total', q = '', vFilt = 'todos', sVend = '';
 let CANC = BOOT.canc || [];
-const TABS = ADMIN ? [{k:'SEG',n:'Seguimiento'},{k:'REP',n:'Reporte'},{k:'MES',n:'Mensual'}].concat(VEND, [{k:'MATI',n:'Matías'},{k:'INCOB',n:'Incobrables'},{k:'RESP',n:'Respuestas'}]) : ROLE==='vendedor' ? VEND.filter(v=>v.k===USER.vendedor) : [{k:'MATI',n:'Matías'}];
+const TABS = ADMIN ? [{k:'SEG',n:'Seguimiento'},{k:'REP',n:'Reporte'},{k:'MES',n:'Mensual'}].concat(VEND, [{k:'MATI',n:'Matías'},{k:'INCOB',n:'Incobrables'},{k:'RESP',n:'Respuestas'},{k:'REPA',n:'Repartidores'}]) : ROLE==='vendedor' ? VEND.filter(v=>v.k===USER.vendedor) : [{k:'MATI',n:'Matías'}];
 const INC_DAYS = BOOT.incDays, RISK_DAYS = BOOT.riskDays, VIEJA_DAYS = BOOT.viejaDays, NUEVA_DAYS = BOOT.nuevaDays;
 const isIncob = r => { const g = G[r.id]||{}; return g.incob==='si' || (g.incob!=='no' && r.d>=INC_DAYS); };
 const isRisk = r => !isIncob(r) && r.d>=RISK_DAYS;
@@ -110,7 +110,7 @@ function api(fn, ...args){ return COB[fn](...args); }
 function renderTabs(){
   if (MATI_MODE || VENDOR_MODE) { tabsEl.hidden = true; return; }
   tabsEl.innerHTML = TABS.map(v=>{
-    const n = v.k==='MES' ? [...new Set((BOOT.hist||[]).map(h=>h.fecha.slice(0,7)))].length : v.k==='REP' ? VEND.length : v.k==='SEG' ? DATA.filter(r=>!isIncob(r) && (evalComp(r)||{}).k==='nocumplio').length : v.k==='MATI' ? matiClients().filter(x=>!['cobro','cerro'].includes((M[x.r.id]||{}).res)).length : v.k==='RESP' ? R.filter(x=>!x.gestionada).length : v.k==='INCOB' ? DATA.filter(isIncob).length : DATA.filter(r=>r.v===v.k && !isIncob(r)).length;
+    const n = v.k==='MES' ? [...new Set((BOOT.hist||[]).map(h=>h.fecha.slice(0,7)))].length : v.k==='REP' ? VEND.length : v.k==='SEG' ? DATA.filter(r=>!isIncob(r) && (evalComp(r)||{}).k==='nocumplio').length : v.k==='MATI' ? matiClients().filter(x=>!['cobro','cerro'].includes((M[x.r.id]||{}).res)).length : v.k==='RESP' ? R.filter(x=>!x.gestionada).length : v.k==='REPA' ? Object.keys(BOOT.reparto||{}).length : v.k==='INCOB' ? DATA.filter(isIncob).length : DATA.filter(r=>r.v===v.k && !isIncob(r)).length;
     return `<button role="tab" aria-selected="${v.k===tab}" data-t="${v.k}" style="background:${vc(v.k)[0]}">${v.n}<small>${n}</small></button>`;
   }).join('');
 }
@@ -257,6 +257,7 @@ function render(){
   if (tab==='SEG') { view.innerHTML = segHTML(); restoreFocus(ae); return; }
   if (tab==='REP') { view.innerHTML = repSimpleHTML(); restoreFocus(ae); return; }
   if (tab==='MES') { view.innerHTML = mesHTML(); restoreFocus(ae); return; }
+  if (tab==='REPA') { view.innerHTML = repaHTML(); restoreFocus(ae); return; }
   h = summaryHTML() + (ADMIN ? anHTML() + volcarHTML() : '');
   if (tab==='SUPERVISOR') h += supGroupsHTML() + `<h2>Clientes sin vendedor asignado</h2>`;
   h += listHTML() + compGroupsHTML(tabClients(), false) + msgHTML();
@@ -362,6 +363,7 @@ async function saveResp(id, patch){
 function aplicarDatos(d){
   DATA = d.data; G = d.G; R = d.R; M = d.M; VERSION = d.version; CANC = d.canc || [];
   BOOT.hist = d.hist || []; BOOT.cancAll = d.cancAll || []; BOOT.cancPrev = d.cancPrev || {}; BOOT.cancPrevGest = d.cancPrevGest || []; BOOT.meta = d.meta || BOOT.meta;
+  if (!repaSaving && !repaDirty) { BOOT.reparto = d.reparto || {}; BOOT.repartoTs = d.repartoTs; BOOT.repartoAct = d.repartoAct; }
   byId = Object.fromEntries(DATA.map(r=>[r.id,r]));
   document.getElementById('fechaCorte').textContent = d.fecha || 'sin importar';
   BOOT.importado = d.importado; BOOT.archivo = d.archivo; headerInfo();
@@ -1189,5 +1191,103 @@ function repSimpleHTML(){
 .rs-det{margin-top:22px}
 .rs-det>summary{cursor:pointer;font-weight:600;color:var(--ink-soft);padding:8px 0}
 @media (max-width:900px){.rs-mio{grid-template-columns:1fr}}`; document.head.appendChild(st); })();
+
+// ---------- Planilla de comentarios para repartidores (lo que hacía actualizarReparto_) ----------
+var repaSaving = 0, repaDirty = false;
+var REPA_EST = { gestionar:'Gestiona el vendedor', ir_mati:'Ir Mati', es_mati:'Es de Mati', vico:'Hablar Vico', gon:'Hablar Gon', boleta:'Buscar boleta', cerro:'Cerró', pago:'Ya pagó' };
+var REPA_MRES = { cobro:'Cobró todo', parcial:'Cobró una parte', compromiso:'Compromiso de pago', noestaba:'No estaba / cerrado', nopaga:'No quiere pagar', cerro:'Cerró el negocio', boleta:'Falta boleta' };
+var repaQ = '', repaV = '';
+function notaRepartidor(nota){
+  let t = String(nota||'').trim().replace(/[\s\/·\-]+$/,'').trim(); if (!t) return '';
+  if (/^cta\.?\s*cte\.?$/i.test(t)) return 'firma';
+  t = t.replace(/contra boleta si o si/i,'contra boleta');
+  return t === t.toUpperCase() ? t.toLowerCase() : t;
+}
+function repaComentario(r){
+  const vends = String(BOOT.repartoVend||'').split(',').map(x=>x.trim().toUpperCase()).filter(Boolean);
+  const ddmm = x => { const p = String(x||'').split('-'); return p.length===3 ? p[2]+'/'+p[1] : ''; };
+  const g = G[r.id], partes = [];
+  if (vends.includes(String(r.v).toUpperCase())) {
+    if (g && (g.estado||g.nota||g.fecha)) { let t = REPA_EST[g.estado]||''; if (g.fecha) t += (t?' ':'')+'(fecha '+ddmm(g.fecha)+')'; if (g.nota) t += (t?': ':'')+String(g.nota).trim(); if (t) partes.push(t); }
+    const rs = R.filter(x=>String(x.clienteId)===r.id).sort((a,b)=>String(a.ts)<String(b.ts)?1:-1)[0];
+    if (rs && rs.resumen && !(g && g.nota && String(g.nota).indexOf(String(rs.resumen).trim())>=0)) partes.push('Respuesta '+ddmm(String(rs.ts).slice(0,10))+': '+String(rs.resumen).trim());
+  }
+  const m = M[r.id];
+  if (m && (m.res||m.nota)) { let t = 'Mati: '+(REPA_MRES[m.res]||'pendiente'); if (m.monto) t += ' $'+m.monto; if (m.fecha) t += ' (fecha '+ddmm(m.fecha)+')'; if (m.nota) t += ' — '+String(m.nota).trim(); partes.push(t); }
+  return { partes, delVend: vends.includes(String(r.v).toUpperCase()) };
+}
+function repaFilas(){
+  const map = BOOT.reparto || {};
+  return Object.keys(map).map(id=>{ const r = byId[id]; const x = map[id];
+    return { id, c: r ? r.c : x.c, n: r ? r.n : x.n, v: r ? vName(r.v) : (x.v||''), com: r ? repaComentario(r).partes.join(' · ') : '', e: x.e||'', m: !!x.m, sinDeuda: !r }; })
+    .sort((a,b)=>String(a.v).localeCompare(String(b.v)) || String(a.n).localeCompare(String(b.n)));
+}
+async function repaActualizar(){
+  const map = Object.assign({}, BOOT.reparto||{}); const desde = BOOT.repartoTs || new Date(new Date().toDateString()).toISOString();
+  const empezo = new Date().toISOString(); let nuevos=0, cambiados=0, salieron=0;
+  Object.keys(map).forEach(id=>{ map[id] = Object.assign({}, map[id], {m:0}); });
+  DATA.forEach(r=>{
+    const {partes, delVend} = repaComentario(r); const g = G[r.id]; const ant = map[r.id];
+    if (!partes.length && !ant) return;
+    const deReunion = delVend && g && g.nota && String(g._ts||'') > desde ? notaRepartidor(g.nota) : '';
+    let e = ant ? ant.e : '', marcar = false;
+    if (deReunion && deReunion.toLowerCase() !== String(e).toLowerCase()) { e = deReunion; marcar = true; }
+    if (!ant) { nuevos++; marcar = true; if (!e && g && g.nota) e = notaRepartidor(g.nota); }
+    if (marcar && ant) cambiados++;
+    map[r.id] = { e, c: String(r.c), n: r.n, v: vName(r.v), m: marcar?1:0 };
+  });
+  Object.keys(map).forEach(id=>{ if (!byId[id]) { delete map[id]; salieron++; } });
+  repaSaving++; setSave('Guardando…');
+  try { await api('saveReparto', map, empezo); BOOT.reparto = map; BOOT.repartoTs = empezo; BOOT.repartoAct = new Date().toLocaleString('es-AR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).replace(',','');
+    setSave('Guardado compartido · al día'); toast('Planilla actualizada: '+Object.keys(map).length+' clientes · '+cambiados+' con comentario nuevo de reunión · '+nuevos+' clientes nuevos'+(salieron?' · '+salieron+' salieron porque ya no deben':'')+'.'); }
+  catch(err){ setSave('No se pudo guardar', true); toast(err.message||String(err)); }
+  repaSaving--; renderTabs(); render();
+}
+var repaTimer = null;
+function repaGuardarLuego(){ clearTimeout(repaTimer); repaTimer = setTimeout(async()=>{ repaSaving++; setSave('Guardando…'); try { await api('saveReparto', BOOT.reparto); repaDirty = false; setSave('Guardado compartido · al día'); } catch(err){ setSave('No se pudo guardar', true); toast(err.message||String(err)); } repaSaving--; }, 700); }
+function repaExcel(){
+  const fs = repaFilas();
+  const filas = [['Comentarios para repartidores · actualizado '+(BOOT.repartoAct||'—')+' · deuda al '+(BOOT.fecha||'—')], ['N° cliente','Nombre','Comentario','Vendedor','COMENTARIO REPARTIDOR','Cambió']]
+    .concat(fs.map(f=>[f.c, f.n, f.com, f.v, f.e, f.m?'NUEVO':'']));
+  const ws = XLSX.utils.aoa_to_sheet(filas);
+  ws['!cols'] = [{wch:10},{wch:34},{wch:60},{wch:12},{wch:40},{wch:9}];
+  ws['!merges'] = [{s:{r:0,c:0},e:{r:0,c:5}}];
+  ws['!autofilter'] = { ref: 'A2:F'+(fs.length+2) };
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Comentarios');
+  const d = (BOOT.fecha||'').split('/').join('-');
+  XLSX.writeFile(wb, 'Comentarios_repartidores_'+(d||TODAY)+'.xlsx');
+}
+function repaHTML(){
+  let fs = repaFilas(); const tot = fs.length, marc = fs.filter(f=>f.m).length;
+  const vs = [...new Set(fs.map(f=>f.v))].filter(Boolean);
+  if (repaV) fs = fs.filter(f=>f.v===repaV);
+  if (repaQ) { const qq = repaQ.toLowerCase(); fs = fs.filter(f=>(f.n+' '+f.c+' '+f.e).toLowerCase().includes(qq)); }
+  return `<div class="summary"><div><span class="k">Clientes en la planilla</span><span class="v">${tot}</span></div><div><span class="k">Con comentario nuevo</span><span class="v ${marc?'due':''}">${marc}</span></div><div><span class="k">Última actualización</span><span class="v" style="font-size:15px">${esc(BOOT.repartoAct||'—')}</span></div></div>
+    <div class="msgbar" style="margin:10px 0 12px;flex-wrap:wrap;gap:8px">
+      <button class="btn" id="repaAct" title="Pasa a la planilla los comentarios nuevos de las reuniones y de Mati. Respeta lo que escribiste en la columna del repartidor.">↻ Actualizar con lo de las reuniones</button>
+      <button class="btn ghost" id="repaXls">Bajar Excel</button>
+      <select id="repaV"><option value="">Todos los vendedores</option>${vs.map(v=>`<option ${v===repaV?'selected':''}>${esc(v)}</option>`).join('')}</select>
+      <input id="repaQ" placeholder="Buscar cliente" value="${esc(repaQ)}" style="padding:7px 10px;border:1px solid var(--line);border-radius:8px">
+    </div>
+    <div class="list rep-tab repa-tab"><table><thead><tr><th>N°</th><th>Nombre</th><th>Comentario</th><th>Vendedor</th><th>Comentario repartidor</th></tr></thead><tbody>
+    ${fs.map(f=>`<tr class="${f.m?'repa-nuevo':''}"><td>${esc(f.c)}</td><td class="repa-n">${esc(f.n)}</td><td class="repa-c">${esc(f.com)}</td><td>${esc(f.v)}</td><td><textarea data-repa="${esc(f.id)}" rows="2">${esc(f.e)}</textarea></td></tr>`).join('') || `<tr><td colspan="5" class="empty" style="text-align:left">No hay clientes.</td></tr>`}
+    </tbody></table></div>
+    <p class="vhint" style="margin-top:6px">En amarillo lo que cambió en la última actualización. La columna del repartidor la completás vos y se guarda sola; solo se reemplaza cuando en una reunión se carga un comentario nuevo para ese cliente.</p>`;
+}
+view.addEventListener('click', e=>{ if (e.target.id==='repaAct') repaActualizar(); else if (e.target.id==='repaXls') repaExcel(); });
+view.addEventListener('change', e=>{ if (e.target.id==='repaV'){ repaV = e.target.value; render(); } });
+view.addEventListener('input', e=>{
+  if (e.target.id==='repaQ'){ repaQ = e.target.value; render(); const qi = document.getElementById('repaQ'); if (qi) { qi.focus(); qi.setSelectionRange(repaQ.length, repaQ.length); } return; }
+  const id = e.target.dataset && e.target.dataset.repa; if (!id) return;
+  const map = BOOT.reparto || (BOOT.reparto = {}); map[id] = Object.assign({}, map[id], { e: e.target.value }); repaDirty = true; repaGuardarLuego();
+});
+(function(){ const st=document.createElement('style'); st.textContent=`
+.repa-tab td{white-space:normal;vertical-align:top;text-align:left}
+.repa-tab th{text-align:left}
+.repa-tab td.repa-n{font-family:inherit;font-weight:600;min-width:160px}
+.repa-tab td.repa-c{font-family:inherit;font-size:12.5px;color:var(--ink-soft);min-width:260px}
+.repa-tab textarea{width:100%;min-width:200px;border:1px solid var(--line);border-radius:6px;padding:6px 8px;font:inherit;font-weight:600;resize:vertical;background:#fff}
+.repa-tab tr.repa-nuevo td{background:#FFF7CC}
+.repa-tab tr.repa-nuevo textarea{background:#FFF2A8}`; document.head.appendChild(st); })();
 
 renderTabs(); render();
