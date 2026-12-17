@@ -20,12 +20,38 @@ function frase(p, falta, unidad, rest, ritmo){
 }
 const hoyIso = () => (typeof iso === 'function' ? iso(new Date()) : new Date().toISOString().slice(0, 10));
 
+
+// Objetivo automático: bajar la deuda total de cuentas corrientes hasta la meta. Sale solo de Cobranzas por Vendedor (cob_hist y META_TOTAL).
+const fM = n => '$ ' + (Math.abs(n) >= 1e6 ? nf.format(Math.round(Math.abs(n) / 1e5) / 10) + ' M' : Math.round(Math.abs(n)).toLocaleString('es-AR'));
+async function objetivoDeuda(mes, ref){
+  const antes = new Date(ref.getFullYear(), ref.getMonth() - 1, 1);
+  const desde = antes.getFullYear() + '-' + String(antes.getMonth() + 1).padStart(2, '0') + '-01';
+  const [h, c] = await Promise.all([sb.from('cob_hist').select('fecha,x').gte('fecha', desde).order('fecha'), sb.from('cob_config').select('valor').eq('clave', 'META_TOTAL').maybeSingle()]);
+  if (h.error || !(h.data || []).length) return null;
+  const por = {};
+  h.data.forEach(r => { const o = por[r.fecha] || (por[r.fecha] = { fecha: r.fecha, total: 0, vencido: 0 }); o.total += +(r.x && r.x.total) || 0; o.vencido += +(r.x && r.x.vencido) || 0; });
+  const serie = Object.values(por).sort((a, b) => a.fecha < b.fecha ? -1 : 1);
+  const delMes = serie.filter(x => x.fecha.slice(0, 7) === mes), previos = serie.filter(x => x.fecha.slice(0, 7) < mes);
+  const fin = delMes[delMes.length - 1] || serie[serie.length - 1];
+  const ini = previos[previos.length - 1] || delMes[0];
+  const meta = Number(c.data && c.data.valor) || 150e6;
+  const bajo = ini.total - fin.total, total = ini.total - meta;
+  const pct = total > 0 ? Math.max(0, Math.min(100, Math.round(100 * bajo / total))) : (fin.total <= meta ? 100 : 0);
+  const falta = Math.max(0, fin.total - meta), rest = habilesRestantes(ref), ritmo = falta > 0 && rest > 0 ? falta / rest : 0;
+  const pts = serie.slice(-8), max = Math.max(...pts.map(x => x.total), meta), min = Math.min(...pts.map(x => x.total), meta) * 0.97;
+  const card = el('div', { class: 'obj' + (pct >= 100 ? ' ok' : '') });
+  card.append(el('div', { class: 'obj-top' }, el('b', { class: 'obj-t' }, '💳 Bajar la deuda de cuentas corrientes hasta la meta'), el('span', { class: 'obj-pct' }, pct + '%')),
+    el('div', { class: 'obj-bar' }, el('div', { style: 'width:' + pct + '%' })),
+    el('p', { class: 'obj-d' }, `Deuda hoy ${fM(fin.total)} (al ${fAR(fin.fecha)}). Meta ${fM(meta)}. ` + (falta > 0 ? `Nos faltan ${fM(falta)}.` : `Meta cumplida, ${fM(meta - fin.total)} por debajo.`)),
+    el('p', { class: 'obj-f' }, `${bajo > 1 ? `Desde el cierre anterior (${fM(ini.total)}) bajó ${fM(bajo)}. ` : bajo < -1 ? `Desde el cierre anterior (${fM(ini.total)}) subió ${fM(-bajo)}. ` : ''}${frase(pct)}` + (ritmo ? ` Quedan ${rest} días hábiles: hay que bajar unos ${fM(ritmo)} por día.` : '')),
+    el('div', { class: 'obj-spark', title: 'Deuda total en los últimos cortes' }, pts.map(x => el('div', { class: 'sp', title: fAR(x.fecha) + ': ' + fM(x.total) }, el('i', { style: 'height:' + Math.round(20 + 80 * (x.total - min) / Math.max(1, max - min)) + '%' }), el('small', {}, fAR(x.fecha))))),
+    el('p', { class: 'fuente' }, 'Se actualiza solo con Cobranzas por Vendedor: cada corte de deuda queda guardado y la meta es la de esa pantalla.'));
+  return card;
+}
+
 window.cartelObjetivos = async function(box, mes, ref){
-  const r = await sb.from('cal_objetivos').select('*').eq('mes', mes).eq('activo', true).order('id');
-  if (r.error) {
-    box.append(el('p', { class: 'fuente' }, esJefa() ? 'Para los objetivos con avance falta crear una tabla (archivo sql/calendario.sql).' : ''));
-    return;
-  }
+  const [r, auto] = await Promise.all([sb.from('cal_objetivos').select('*').eq('mes', mes).eq('activo', true).order('id'), objetivoDeuda(mes, ref).catch(() => null)]);
+  const sinTabla = !!r.error;
   const lista = r.data || [];
   const refresco = () => { box.replaceChildren(); window.cartelObjetivos(box, mes, ref); };
   const guardar = async (o, cambios) => {
@@ -106,8 +132,10 @@ window.cartelObjetivos = async function(box, mes, ref){
     box.replaceChildren(f);
   }
   box.append(el('div', { class: 'dias' }, el('p', { class: 'marca', style: 'margin:0;flex:1' }, '🎯 OBJETIVOS DEL MES'),
-    esJefa() ? el('button', { class: 'sec mini', onclick: () => formulario(null) }, '+ Objetivo') : null));
-  if (!lista.length) box.append(el('p', { class: 'fuente' }, esJefa() ? 'Todavía no hay objetivos cargados este mes. Tocá "+ Objetivo".' : 'Todavía no hay objetivos cargados este mes.'));
+    esJefa() && !sinTabla ? el('button', { class: 'sec mini', onclick: () => formulario(null) }, '+ Objetivo') : null));
+  if (auto) box.append(auto);
+  if (sinTabla && esJefa()) box.append(el('p', { class: 'fuente' }, 'Para sumar más objetivos con avance falta crear una tabla (archivo sql/calendario.sql).'));
+  if (!lista.length && !auto && !sinTabla) box.append(el('p', { class: 'fuente' }, esJefa() ? 'Todavía no hay objetivos cargados este mes. Tocá "+ Objetivo".' : 'Todavía no hay objetivos cargados este mes.'));
   lista.forEach(o => box.append(dibujar(o)));
 };
 })();
