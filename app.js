@@ -174,6 +174,22 @@ async function sembrarCalendario(filas) {
   if (nuevas.length) { const r = await sb.from('cal_tareas').insert(nuevas); if (r.error) { console.warn('calendario', r.error); return false; } }
   return true;
 }
+// Cambia de lugar una tarea dentro de su lista (rutina, tareas del día o cierre).
+async function moverTarea(lista, i, d) {
+  const a = lista[i], b = lista[i + d]; if (!b) return;
+  const ords = lista.map(x => x.orden);
+  let res;
+  if (new Set(ords).size === ords.length) {
+    res = await Promise.all([sb.from('cal_tareas').update({ orden: b.orden }).eq('id', a.id), sb.from('cal_tareas').update({ orden: a.orden }).eq('id', b.id)]);
+  } else {
+    const base = Math.min(...ords.map(o => o || 0)), arr = lista.slice();
+    [arr[i], arr[i + d]] = [arr[i + d], arr[i]];
+    res = await Promise.all(arr.map((x, k) => sb.from('cal_tareas').update({ orden: base + k }).eq('id', x.id)));
+  }
+  const err = res.find(r => r && r.error);
+  if (err) return alert('No se pudo mover: ' + err.error.message);
+  mostrar('calendario');
+}
 async function verCalendario(c, h) {
   const fecha = iso(diaCal);
   let [t, ti] = await Promise.all([
@@ -243,6 +259,8 @@ async function verCalendario(c, h) {
           } }),
           el('span', { class: 'txt' }, (tipo === 'rutina' ? (i + 1) + '. ' : '') + x.titulo),
           x.repeticion !== 'unica' ? el('span', { class: 'etq ' + tipo }, x.repeticion.replace('_', ' ')) : null,
+          el('button', { class: 'sec mini', title: 'Subir', disabled: i === 0, onclick: () => moverTarea(lista, i, -1) }, '▲'),
+          el('button', { class: 'sec mini', title: 'Bajar', disabled: i === lista.length - 1, onclick: () => moverTarea(lista, i, 1) }, '▼'),
           el('button', { class: 'sec mini', title: 'Editar', onclick: ev => {
             const fila = ev.target.closest('.fila'); const inp = el('input', { value: x.titulo, class: 'txt' });
             const guardar = async () => {
