@@ -231,6 +231,12 @@ async function importarDeuda(file){
   const g = {}; const dInc = Number(c.DIAS_INCOBRABLE) || 365;
   res.rows.forEach(r => { const x = g[r.v] = g[r.v] || { n: 0, s: 0, ve: 0, inc: 0 }; x.n++; x.s += r.s; x.ve += r.ve; if (r.d >= dInc) x.inc++; });
   await enLotes('cob_hist', Object.keys(g).map(k => ({ fecha: fIso, x: { vendedor: k, clientes: g[k].n, total: Math.round(g[k].s), vencido: Math.round(g[k].ve), incobrables: g[k].inc } })));
+  // registro de la deuda total en cada importación (con la hora), para medir de mediodía a mediodía
+  try {
+    let lg = []; try { lg = JSON.parse(c.DEUDA_LOG || '[]'); } catch (_) {}
+    lg.push({ t: new Date().toISOString(), s: Math.round(res.rows.reduce((a, r) => a + r.s, 0)) });
+    await setCfg('DEUDA_LOG', JSON.stringify(lg.slice(-80)));
+  } catch (e) { console.warn('DEUDA_LOG', e); }
   const nNuevos = res.rows.filter(r => r.alta === fIso && hayAntes).length;
   const avisos = [];
   const sinVend = res.rows.filter(r => r.v === 'SUPERVISOR' && !antes[r.id]);
@@ -390,7 +396,7 @@ window.cobArrancar = async function(){
     QUIEN = p.nombre || p.usuario || session.user.email || '';
     if (p.rol === 'jefa') { try { await autoImportar(); } catch (e) { console.warn('auto', e); } }
     window.BOOT = await getData();
-    const sc = document.createElement('script'); sc.src = 'cob-app.js?v=54'; document.body.appendChild(sc);
+    const sc = document.createElement('script'); sc.src = 'cob-app.js?v=55'; document.body.appendChild(sc);
   } catch (e) { s.textContent = 'Error: ' + (e.message || e); s.classList.add('err'); }
 };
 })();
