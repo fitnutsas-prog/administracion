@@ -164,14 +164,29 @@ const aplicaDia = (x, d) => {
 const nrmT = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 async function sembrarCalendario(filas) {
   if (!esJefa()) return false;
-  if ((filas || []).some(x => nrmT(x.titulo) === nrmT(MARCA_SCRIPT))) return false;
+  let cambio = false;
+  // 1) tareas repetidas (mismo texto, tipo y repetición): se deja la primera y las demás se desactivan
+  const vistas = new Map();
+  for (const x of (filas || []).slice().sort((a, b) => a.id - b.id)) {
+    const k = [nrmT(x.titulo), x.tipo, x.repeticion, x.dia_semana || '', x.dia_mes || '', x.fecha || ''].join('|');
+    if (vistas.has(k)) { await sb.from('cal_tareas').update({ activa: false }).eq('id', x.id); cambio = true; } else vistas.set(k, x);
+  }
+  // 2) las del script viejo se cargan una sola vez (queda marcado), así no vuelven si se borran o se cambia el texto
+  let hecho = false;
+  try { hecho = localStorage.getItem('cal_semilla') === '1'; } catch (_) {}
+  const m = await sb.from('cal_aviso').select('*').eq('k', 'semilla-script');
+  if (!m.error && (m.data || []).length) hecho = true;
+  if ((filas || []).some(x => nrmT(x.titulo) === nrmT(MARCA_SCRIPT))) hecho = true; // ya se había cargado antes
+  if (hecho) return cambio;
   const nuevas = [];
   for (const sm of SEMILLAS) {
     const ya = (filas || []).find(x => nrmT(x.titulo) === nrmT(sm.t) && x.repeticion === sm.rep && (sm.rep !== 'semanal' || x.dia_semana === sm.dia));
     if (ya) { if (sm.tipo === 'rutina' && ya.orden !== sm.orden) await sb.from('cal_tareas').update({ orden: sm.orden }).eq('id', ya.id); continue; }
     nuevas.push({ titulo: sm.t, tipo: sm.tipo, repeticion: sm.rep, dia_semana: sm.rep === 'semanal' ? sm.dia : null, activa: true, orden: sm.orden });
   }
-  if (nuevas.length) { const r = await sb.from('cal_tareas').insert(nuevas); if (r.error) { console.warn('calendario', r.error); return false; } }
+  if (nuevas.length) { const r = await sb.from('cal_tareas').insert(nuevas); if (r.error) { console.warn('calendario', r.error); return cambio; } }
+  try { localStorage.setItem('cal_semilla', '1'); } catch (_) {}
+  if (!m.error) await sb.from('cal_aviso').upsert({ k: 'semilla-script', texto: 'ok', por: perfil?.nombre || '', ts: new Date().toISOString() });
   return true;
 }
 // Cambia de lugar una tarea dentro de su lista (rutina, tareas del día o cierre).
