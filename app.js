@@ -88,7 +88,7 @@ async function iniciar() {
 
 // ───────── menú ─────────
 // Cada herramienta de Apps Script se muestra tal cual (con sus colores y sus botones), dentro de la app.
-const MODULOS = { calendario: verCalendario, mensajes: verMensajesApp, mati: verMatiApp, pedidos: verPedidosApp, cobranzas: verCobranzasApp, precios: verScript };
+const MODULOS = { calendario: verCalendario, mensajes: verMensajesApp, mati: verMatiApp, pedidos: verPedidosApp, cobranzas: verCobranzasApp, precios: verPreciosApp };
 function armarMenu() {
   const items = [{ id: 'inicio', nombre: 'Inicio' }, ...herramientas];
   if (esJefa()) items.push({ id: 'usuarios', nombre: 'Usuarios' });
