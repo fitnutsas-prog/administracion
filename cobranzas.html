@@ -168,6 +168,9 @@ a.mini{text-decoration:none;padding:4px 9px;font-size:12px}
 .mati-mode .summary{gap:8px 20px}
 .mati-mode h1{color:#5B3A8C}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+.an-kpi{display:flex;flex-direction:column;gap:2px;min-width:200px;max-width:260px}.an-kpi .v{font-size:24px}.an-kpi small{color:var(--ink-soft);font-size:12px}
+.an-tab{width:100%;border-collapse:collapse;font-size:13px}.an-tab th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--ink-soft);padding:6px 8px;border-bottom:1px solid var(--line)}.an-tab td{padding:8px;border-bottom:1px solid var(--line)}.an-tab small{color:var(--ink-soft)}
+.okc{color:var(--ok)}.due{color:var(--red)}
 </style>
 <style>
 /* agregados para la versión Google */
@@ -244,7 +247,7 @@ window.onerror = function (msg, src, line, col) {
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="config.js"></script>
-<script src="cob-datos.js?v=52"></script>
+<script src="cob-datos.js?v=53"></script>
 <script>cobArrancar();
 if (window.self !== window.top) {
   const avisar = () => { try { const f = window.frameElement; if (f) f.style.height = (document.documentElement.scrollHeight + 4) + 'px'; } catch(e){} };

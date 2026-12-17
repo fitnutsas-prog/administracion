@@ -127,6 +127,48 @@ const INICIO = [
   { titulo: 'Día a día', sub: 'Lo que hay que hacer hoy', color: '#a35f00', items: [
     { id: 'calendario', icono: '📅', nombre: 'Calendario de Juan', desc: 'Rutina diaria, tareas de cada día y cierre de mes.' }] }
 ];
+// Tres indicadores generales, uno por bloque. Cada uno carga por su cuenta: si falla, no molesta a los demás.
+async function indicadoresInicio(box) {
+  const tarj = (icono, titulo, valor, sub, tono, id) => el('button', { class: 'ini-kpi ' + (tono || ''), onclick: () => mostrar(id) },
+    el('span', { class: 'ik-t' }, icono + ' ' + titulo), el('b', { class: 'ik-v' }, valor), el('small', {}, sub));
+  const M = n => '$ ' + (Math.abs(n) / 1e6).toLocaleString('es-AR', { maximumFractionDigits: 1 }) + ' M';
+  const ph = () => { const e = el('div', { class: 'ini-kpi vacio' }, el('small', {}, 'Cargando…')); box.append(e); return e; };
+  const puesto = (e, nuevo) => e.replaceWith(nuevo);
+  const a = ph(), b = ph(), c = ph();
+  (async () => {
+    try {
+      const d = new Date(); d.setDate(d.getDate() - 45);
+      const [h, cf] = await Promise.all([sb.from('cob_hist').select('fecha,x').gte('fecha', iso(d)).order('fecha'), sb.from('cob_config').select('valor').eq('clave', 'META_TOTAL').maybeSingle()]);
+      const por = {}; (h.data || []).forEach(r => { por[r.fecha] = (por[r.fecha] || 0) + (+(r.x && r.x.total) || 0); });
+      const f = Object.keys(por).sort(); if (!f.length) throw 0;
+      const hoy = por[f[f.length - 1]], ant = f.length > 1 ? por[f[f.length - 2]] : null, meta = (cf.data && +cf.data.valor) || 150e6;
+      const dif = ant == null ? '' : (hoy <= ant ? 'bajó ' : 'subió ') + M(hoy - ant) + ' desde el corte anterior · ';
+      puesto(a, tarj('💰', 'Cobranzas', M(hoy), dif + (hoy <= meta ? 'meta cumplida' : 'faltan ' + M(hoy - meta) + ' para la meta'), ant != null && hoy > ant ? 'mal' : 'bien', 'cobranzas'));
+    } catch (_) { puesto(a, tarj('💰', 'Cobranzas', '—', 'Todavía no hay datos de deuda', '', 'cobranzas')); }
+  })();
+  (async () => {
+    try {
+      const u = await sb.from('ped_control').select('fecha,d').order('fecha', { ascending: false }).limit(1);
+      const g = await sb.from('ped_gest').select('k,e');
+      if (!u.data || !u.data.length) throw 0;
+      const dd = u.data[0].d || {}, G = {}; (g.data || []).forEach(x => G[x.k] = x.e);
+      const n = (dd.arca || []).filter(r => !G['arca-' + r.nroped]).length + (dd.ctacte || []).filter(r => !G['cc-' + r.nroped]).length;
+      puesto(b, tarj('📦', 'Controles', String(n), n ? (n === 1 ? 'pedido trabado sin resolver' : 'pedidos trabados sin resolver') + ' (control del ' + String(u.data[0].fecha).split('-').reverse().join('/') + ')' : 'no hay pedidos trabados', n ? 'mal' : 'bien', 'pedidos'));
+    } catch (_) { puesto(b, tarj('📦', 'Controles', '—', 'Todavía no hay control de pedidos', '', 'pedidos')); }
+  })();
+  (async () => {
+    try {
+      const hoy = new Date(), f = iso(hoy);
+      const [t, ti] = await Promise.all([sb.from('cal_tareas').select('*').eq('activa', true), sb.from('cal_tildes').select('*').eq('fecha', f)]);
+      if (t.error) throw 0;
+      const ap = (t.data || []).filter(x => aplicaDia(x, hoy)), ok = new Set((ti.data || []).filter(x => x.hecha).map(x => x.tarea_id));
+      const n = ap.filter(x => ok.has(x.id)).length, dow = hoy.getDay();
+      if (!ap.length) return puesto(c, tarj('📅', 'Día a día', dow === 0 || dow === 6 ? 'Descanso' : '—', dow === 0 || dow === 6 ? 'hoy no hay tareas' : 'no hay tareas para hoy', '', 'calendario'));
+      const p = Math.round(100 * n / ap.length);
+      puesto(c, tarj('📅', 'Día a día', p + '%', `${n} de ${ap.length} tareas de hoy hechas`, p === 100 ? 'bien' : '', 'calendario'));
+    } catch (_) { puesto(c, tarj('📅', 'Día a día', '—', 'No pude leer las tareas', '', 'calendario')); }
+  })();
+}
 function verInicio(c) {
   const hoy = new Date(), hora = hoy.getHours();
   const saludo = hora < 12 ? 'Buen día' : hora < 20 ? 'Buenas tardes' : 'Buenas noches';
@@ -134,9 +176,11 @@ function verInicio(c) {
   const fecha = hoy.toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' });
   const dispo = id => herramientas.find(x => x.id === id);
   const usados = new Set();
+  const kpis = el('div', { class: 'ini-kpis' });
   c.append(el('div', { class: 'ini-hero' },
     el('div', {}, el('h2', {}, `${saludo}${nombre ? ', ' + nombre : ''} 👋`), el('p', {}, fecha.charAt(0).toUpperCase() + fecha.slice(1))),
-    el('button', { class: 'sec', onclick: () => mostrar('calendario') }, '📅 Ver las tareas de hoy')));
+    el('button', { class: 'sec', onclick: () => mostrar('calendario') }, '📅 Ver las tareas de hoy')), kpis);
+  indicadoresInicio(kpis);
   INICIO.forEach(g => {
     const items = g.items.filter(x => dispo(x.id));
     items.forEach(x => usados.add(x.id));
@@ -204,10 +248,10 @@ async function sembrarCalendario(filas) {
   // 2) las del script viejo se cargan una sola vez (queda marcado), así no vuelven si se borran o se cambia el texto
   let hecho = false;
   try { hecho = localStorage.getItem('cal_semilla') === '1'; } catch (_) {}
-  const m = await sb.from('cal_aviso').select('*').eq('k', 'semilla-script');
-  if (!m.error && (m.data || []).length) hecho = true;
   if ((filas || []).some(x => nrmT(x.titulo) === nrmT(MARCA_SCRIPT))) hecho = true; // ya se había cargado antes
   if (hecho) return cambio;
+  const m = await sb.from('cal_aviso').select('*').eq('k', 'semilla-script');
+  if (!m.error && (m.data || []).length) { try { localStorage.setItem('cal_semilla', '1'); } catch (_) {} return cambio; }
   const nuevas = [];
   for (const sm of SEMILLAS) {
     const ya = (filas || []).find(x => nrmT(x.titulo) === nrmT(sm.t) && x.repeticion === sm.rep && (sm.rep !== 'semanal' || x.dia_semana === sm.dia));
@@ -240,9 +284,9 @@ async function migrarRutina(filas) {
   if (!esJefa()) return false;
   let hecho = false;
   try { hecho = localStorage.getItem('cal_rutina3') === '1'; } catch (_) {}
-  const m = await sb.from('cal_aviso').select('*').eq('k', 'rutina-3-pasos');
-  if (!m.error && (m.data || []).length) hecho = true;
   if (hecho) return false;
+  const m = await sb.from('cal_aviso').select('*').eq('k', 'rutina-3-pasos');
+  if (!m.error && (m.data || []).length) { try { localStorage.setItem('cal_rutina3', '1'); } catch (_) {} return false; }
   const rut = (filas || []).filter(x => x.tipo === 'rutina' && x.repeticion === 'diaria');
   const usadas = new Set();
   for (const [i, t] of RUTINA_NUEVA.entries()) {
@@ -258,15 +302,15 @@ async function migrarRutina(filas) {
 }
 async function verCalendario(c, h) {
   const fecha = iso(diaCal);
-  let [t, ti] = await Promise.all([
+  let [t, ti, av] = await Promise.all([
     sb.from('cal_tareas').select('*').eq('activa', true).order('orden'),
-    sb.from('cal_tildes').select('*').eq('fecha', fecha)
+    sb.from('cal_tildes').select('*').eq('fecha', fecha),
+    sb.from('cal_aviso').select('*')
   ]);
   const sem = await sembrarCalendario(t.data);
   if (sem) t = await sb.from('cal_tareas').select('*').eq('activa', true).order('orden');
   if (await migrarRutina(t.data)) t = await sb.from('cal_tareas').select('*').eq('activa', true).order('orden');
   const mesK = fecha.slice(0, 7);
-  const av = await sb.from('cal_aviso').select('*');
   const sinAviso = !!av.error;
   const AV = {}; (av.data || []).forEach(x => AV[x.k] = x);
   const dow = diaCal.getDay();
@@ -322,9 +366,13 @@ async function verCalendario(c, h) {
         el('p', { class: 'marca' }, { rutina: 'RUTINA DIARIA · EN ESTE ORDEN', dia: 'TAREAS DEL DÍA', cierre: 'CIERRE DE MES · ÚLTIMO DÍA HÁBIL' }[tipo]),
         lista.map((x, i) => el('div', { class: 'fila' + (hechas.has(x.id) ? ' hecha' : '') },
           el('input', { type: 'checkbox', checked: hechas.has(x.id), onchange: async e => {
-            if (e.target.checked) await sb.from('cal_tildes').upsert({ tarea_id: x.id, fecha, hecha: true });
-            else await sb.from('cal_tildes').delete().match({ tarea_id: x.id, fecha });
-            mostrar('calendario');
+            // se marca al instante, sin volver a armar toda la pantalla; si falla se deshace
+            const box = e.target, fila = box.closest('.fila'), tarj = box.closest('.tarjeta');
+            const refrescar = () => { const cks = tarj.querySelectorAll('.fila input[type=checkbox]'); const n = [...cks].filter(k => k.checked).length;
+              const b = tarj.querySelector('.barra div'); if (b) b.style.width = (cks.length ? Math.round(100 * n / cks.length) : 0) + '%'; };
+            fila.classList.toggle('hecha', box.checked); refrescar();
+            const r = box.checked ? await sb.from('cal_tildes').upsert({ tarea_id: x.id, fecha, hecha: true }) : await sb.from('cal_tildes').delete().match({ tarea_id: x.id, fecha });
+            if (r.error) { box.checked = !box.checked; fila.classList.toggle('hecha', box.checked); refrescar(); alert('No se pudo guardar el tilde. Probá de nuevo.'); }
           } }),
           el('span', { class: 'txt' }, (tipo === 'rutina' ? (i + 1) + '. ' : '') + x.titulo),
           x.repeticion !== 'unica' ? el('span', { class: 'etq ' + tipo }, x.repeticion.replace('_', ' ')) : null,

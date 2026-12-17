@@ -34,7 +34,7 @@ const canWrite = ROLE === 'admin' || ROLE === 'vendedor';      // comentarios / 
 const canMati = ROLE === 'admin' || ROLE === 'mati';           // resultados de visitas
 let tab = 'ANDRES', sortBy = 'total', q = '', vFilt = 'todos', sVend = '';
 let CANC = BOOT.canc || [];
-const TABS = ADMIN ? [{k:'REP',n:'Reporte'},{k:'MES',n:'Mensual'}].concat(VEND, [{k:'MATI',n:'Matías'},{k:'RESP',n:'Respuestas'},{k:'REPA',n:'Repartidores'}]) : ROLE==='vendedor' ? VEND.filter(v=>v.k===USER.vendedor) : [{k:'MATI',n:'Matías'}];
+const TABS = ADMIN ? [{k:'REP',n:'Reporte'},{k:'ANA',n:'Análisis'},{k:'MES',n:'Mensual'}].concat(VEND, [{k:'MATI',n:'Matías'},{k:'RESP',n:'Respuestas'},{k:'REPA',n:'Repartidores'}]) : ROLE==='vendedor' ? VEND.filter(v=>v.k===USER.vendedor) : [{k:'MATI',n:'Matías'}];
 const INC_DAYS = BOOT.incDays, RISK_DAYS = BOOT.riskDays, VIEJA_DAYS = BOOT.viejaDays, NUEVA_DAYS = BOOT.nuevaDays;
 const isIncob = r => (G[r.id]||{}).incob==='si';   // solo los que se aceptaron en la reunión con Mati
 const isRisk = r => !isIncob(r) && r.d>=RISK_DAYS;
@@ -93,7 +93,7 @@ document.getElementById('fechaCorte').textContent = BOOT.fecha || 'sin importar'
 if (MATI_MODE) { const mt = document.querySelector('header.top .meta'); mt.innerHTML = mt.innerHTML.replace(/·\s*ordenado de mayor a menor deuda/, '· tus clientes para visitar'); }
 function headerInfo(){
   document.getElementById('whoAmI').innerHTML = (ADMIN ? `<button class="btn ghost" id="btnMaestro" title="Elegí el Excel del maestro de clientes (plantillaClientesAR): direcciones, teléfonos y vendedor de los conjuntos">Cargar maestro</button><button class="btn upd" id="btnDrive" title="Trae ahora el último Excel por_prioridad que dejó el puente de Drive">⟳ Traer de Drive</button><button class="btn ghost" id="btnImport" title="Elegí el Excel por_prioridad más nuevo y se actualiza la deuda">↻ Importar Excel de deuda</button><input type="file" id="fileDeuda" accept=".xlsx,.xls" hidden><input type="file" id="fileMaestro" accept=".xlsx,.xls" hidden>` : '') +
-    `<span class="upd-info">${esc(USER.nombre || USER.email || '')}${BOOT.importado ? ' · actualizado ' + esc(BOOT.importado) : ''}${ADMIN && BOOT.archivo ? '<br>' + esc(BOOT.archivo) : ''}</span>`;
+    `<span class="upd-info">${esc(USER.nombre || USER.email || '')}${BOOT.importado ? ' · actualizado ' + esc(BOOT.importado) : ''}${ADMIN && BOOT.archivo ? '<br>' + esc(BOOT.archivo) : ''}${ADMIN && BOOT.archivoDrive && BOOT.archivoDrive.split('|')[1] ? '<br>Excel de Drive generado el ' + esc(new Date(BOOT.archivoDrive.split('|')[1]).toLocaleString('es-AR',{timeZone:'America/Argentina/Cordoba',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})) : ''}</span>`;
 }
 headerInfo();
 
@@ -110,7 +110,7 @@ function api(fn, ...args){ return COB[fn](...args); }
 function renderTabs(){
   if (MATI_MODE || VENDOR_MODE) { tabsEl.hidden = true; return; }
   tabsEl.innerHTML = TABS.map(v=>{
-    const n = v.k==='MES' ? [...new Set((BOOT.hist||[]).map(h=>h.fecha.slice(0,7)))].length : v.k==='REP' ? VEND.length : v.k==='SEG' ? DATA.filter(r=>!isIncob(r) && (evalComp(r)||{}).k==='nocumplio').length : v.k==='MATI' ? matiClients().filter(x=>!['cobro','cerro'].includes((M[x.r.id]||{}).res)).length : v.k==='RESP' ? R.filter(x=>!x.gestionada).length : v.k==='REPA' ? Object.keys(BOOT.reparto||{}).length : v.k==='INCOB' ? DATA.filter(isIncob).length : DATA.filter(r=>r.v===v.k && !isIncob(r)).length;
+    const n = v.k==='ANA' ? '' : v.k==='MES' ? [...new Set((BOOT.hist||[]).map(h=>h.fecha.slice(0,7)))].length : v.k==='REP' ? VEND.length : v.k==='SEG' ? DATA.filter(r=>!isIncob(r) && (evalComp(r)||{}).k==='nocumplio').length : v.k==='MATI' ? matiClients().filter(x=>!['cobro','cerro'].includes((M[x.r.id]||{}).res)).length : v.k==='RESP' ? R.filter(x=>!x.gestionada).length : v.k==='REPA' ? Object.keys(BOOT.reparto||{}).length : v.k==='INCOB' ? DATA.filter(isIncob).length : DATA.filter(r=>r.v===v.k && !isIncob(r)).length;
     return `<button role="tab" aria-selected="${v.k===tab}" data-t="${v.k}" style="background:${vc(v.k)[0]}">${v.n}<small>${n}</small></button>`;
   }).join('');
 }
@@ -256,6 +256,7 @@ function render(){
   if (tab==='RESP') { view.innerHTML = respHTML(); restoreFocus(ae); return; }
   if (tab==='SEG') { view.innerHTML = segHTML(); restoreFocus(ae); return; }
   if (tab==='REP') { view.innerHTML = repSimpleHTML(); restoreFocus(ae); return; }
+  if (tab==='ANA') { view.innerHTML = anaVHTML(); restoreFocus(ae); return; }
   if (tab==='MES') { view.innerHTML = mesHTML(); restoreFocus(ae); return; }
   if (tab==='REPA') { view.innerHTML = repaHTML(); restoreFocus(ae); return; }
   h = summaryHTML() + (ADMIN ? anHTML() + volcarHTML() : '');
@@ -931,6 +932,69 @@ function conclusiones(m, d){
     if (ev.length) out.push(`Hoy hay ${ev.length} compromisos de pago: ${ev.filter(e=>e.k==='pago'||e.k==='parcial').length} ya pagaron todo o una parte y ${nc} no cumplieron.`); }
   return out;
 }
+
+// ---------- Análisis de las reuniones con vendedores ----------
+// Indicadores: 1) avance de la deuda contra la semana anterior, 2) cumplimiento de lo que prometió cada vendedor,
+// 3) cobrado contra comprometido, 4) cuánta deuda vencida tiene gestión. Se guarda una foto por día para ver la evolución.
+function anaCalc(){
+  const hist = BOOT.hist || [], fechas = [...new Set(hist.map(h=>h.fecha))].sort();
+  const fin = fechas[fechas.length-1], objetivo = fin ? new Date(Date.parse(fin) - 7*864e5).toISOString().slice(0,10) : null;
+  const ant = fechas.filter(f=>f<=objetivo).pop() || (fechas.length>1 ? fechas[0] : null);
+  const hv = (f,k) => hist.find(h=>h.fecha===f && h.vendedor===k) || {total:0, vencido:0};
+  const por = {};
+  VEND.forEach(v => { por[v.k] = {k:v.k, n:v.n, tot:0, ven:0, totAnt:0, venAnt:0, cli:0, nCumplio:0, nParcial:0, nNo:0, nPlazo:0, nSinF:0, comp:0, cobrado:0, venConGest:0, venTotal:0}; });
+  DATA.filter(r=>!isIncob(r)).forEach(r => {
+    const x = por[r.v]; if (!x) return;
+    x.tot += r.s; x.ven += r.ve; x.cli++;
+    const g = G[r.id]||{}, e = evalComp(r);
+    if (r.ve > 0) { x.venTotal += r.ve; if (g.estado) x.venConGest += r.ve; }
+    if (!e) return;
+    const base = g.vComp>0 ? g.vComp : g.sComp; x.comp += Number(base)||0; x.cobrado += e.pagado||0;
+    ({pago:'nCumplio', parcial:'nParcial', nocumplio:'nNo', plazo:'nPlazo', sinfecha:'nSinF'})[e.k] && (x[({pago:'nCumplio', parcial:'nParcial', nocumplio:'nNo', plazo:'nPlazo', sinfecha:'nSinF'})[e.k]]++);
+  });
+  Object.values(por).forEach(x => { if (fin) { const n = hv(fin, x.k); if (n.total) { x.tot = n.total; x.ven = n.vencido; } } if (ant) { const a = hv(ant, x.k); x.totAnt = a.total; x.venAnt = a.vencido; } });
+  const filas = Object.values(por).filter(x=>x.cli>0 || x.comp>0);
+  const T = filas.reduce((a,x)=>{ Object.keys(x).forEach(k=>{ if (typeof x[k]==='number') a[k]=(a[k]||0)+x[k]; }); return a; }, {});
+  return {fin, ant, filas, T, hay: !!ant};
+}
+const anaPct = (a,b) => b>0 ? Math.round(100*a/b) : null;
+const anaCumpl = x => { const d = x.nCumplio + x.nParcial + x.nNo; return d ? Math.round(100*(x.nCumplio + 0.5*x.nParcial)/d) : null; };
+function anaGuardar(a){
+  if (!ADMIN || !a.filas.length) return;
+  let h = {}; try { h = JSON.parse(BOOT.anaHist||'{}'); } catch(e){}
+  if (h[TODAY]) return;
+  const snap = {}; a.filas.forEach(x => { snap[x.k] = {cum: anaCumpl(x), comp: Math.round(x.comp), cob: Math.round(x.cobrado), ges: anaPct(x.venConGest, x.venTotal), ven: Math.round(x.ven)}; });
+  h[TODAY] = snap;
+  const claves = Object.keys(h).sort(); while (claves.length > 120) delete h[claves.shift()];
+  BOOT.anaHist = JSON.stringify(h);
+  api('guardarAna', BOOT.anaHist).catch(err=>console.warn('ana', err));
+}
+function anaVHTML(){
+  const a = anaCalc(); anaGuardar(a);
+  if (!a.filas.length) return `<div class="list"><div class="empty" style="padding:24px 16px">Todavía no hay datos para analizar.</div></div>`;
+  const T = a.T, sg = n => n>0 ? '▲ ' : n<0 ? '▼ ' : '';
+  const dT = T.tot - T.totAnt, dV = T.ven - T.venAnt;
+  const cumT = anaCumpl(T), cobT = anaPct(T.cobrado, T.comp), gesT = anaPct(T.venConGest, T.venTotal);
+  const col = (p, bien, mal) => p==null ? '' : p>=bien ? 'okc' : p<mal ? 'due' : '';
+  const kpi = (t, v, s, c) => `<div class="an-kpi"><span class="k">${t}</span><span class="v ${c||''}">${v}</span><small>${s}</small></div>`;
+  let h = `<div class="mes-head"><span class="vhint">Foto del corte ${fshort(a.fin)}${a.ant?' · comparado con el corte del '+fshort(a.ant)+' (una semana antes)':' · todavía no hay un corte de hace una semana para comparar'}.</span></div>
+  <div class="summary">
+    ${kpi('1 · Avance contra la semana pasada', a.hay ? sg(dT)+fmtM(Math.abs(dT)) : '—', a.hay ? (dT<0?'bajó la deuda total':'subió la deuda total')+' · vencida '+(dV<0?'bajó ':'subió ')+fmtM(Math.abs(dV)) : 'falta historial', a.hay ? (dT<0?'okc':'due') : '')}
+    ${kpi('2 · Cumplieron lo prometido', cumT==null ? '—' : cumT+'%', `${T.nCumplio} pagaron · ${T.nParcial} parcial · ${T.nNo} no cumplieron`, col(cumT,70,40))}
+    ${kpi('3 · Cobrado de lo comprometido', cobT==null ? '—' : cobT+'%', `${fmtM(T.cobrado)} de ${fmtM(T.comp)} comprometidos`, col(cobT,60,30))}
+    ${kpi('4 · Deuda vencida con gestión', gesT==null ? '—' : gesT+'%', `${fmtM(T.venConGest)} de ${fmtM(T.venTotal)} vencidos tienen una gestión cargada`, col(gesT,70,40))}
+  </div>
+  <h2>Por vendedor</h2>
+  <div class="an-card an-wide" style="overflow:auto"><table class="an-tab"><thead><tr><th>Vendedor</th><th>Deuda</th><th>vs semana pasada</th><th>Compromisos</th><th>Cumplió</th><th>% cumpl.</th><th>Cobrado / comprometido</th><th>Vencido con gestión</th></tr></thead><tbody>
+  ${a.filas.sort((x,y)=>y.tot-x.tot).map(x=>{ const d = x.tot-x.totAnt, c = anaCumpl(x), cb = anaPct(x.cobrado,x.comp), g = anaPct(x.venConGest,x.venTotal);
+    return `<tr><td><b>${esc(x.n)}</b></td><td>${fmtM(x.tot)}</td><td class="${a.hay?(d<0?'okc':'due'):''}">${a.hay?sg(d)+fmtM(Math.abs(d)):'—'}</td><td>${x.nCumplio+x.nParcial+x.nNo+x.nPlazo+x.nSinF}</td><td>${x.nCumplio} / ${x.nParcial} parc. / ${x.nNo} no</td><td class="${col(c,70,40)}">${c==null?'—':c+'%'}</td><td>${cb==null?'—':cb+'%'} <small>${fmtM(x.cobrado)} / ${fmtM(x.comp)}</small></td><td>${g==null?'—':g+'%'}</td></tr>`; }).join('')}
+  </tbody></table></div>
+  <p class="vhint">Cumplimiento: pagó lo comprometido cuenta entero y pagó una parte cuenta la mitad; los que están en plazo todavía no se evalúan. Lo que cada vendedor dice (compromiso, fecha y nota) se carga en su solapa y queda guardado; esta pantalla guarda además una foto por día para ver cómo evoluciona.</p>`;
+  let hh = {}; try { hh = JSON.parse(BOOT.anaHist||'{}'); } catch(e){}
+  const dias = Object.keys(hh).sort().slice(-10);
+  if (dias.length > 1) h += `<h2>Evolución guardada</h2><div class="an-card an-wide" style="overflow:auto"><table class="an-tab"><thead><tr><th>Día</th><th>% cumplimiento (total)</th><th>Vencido total</th></tr></thead><tbody>${dias.reverse().map(d=>{ const f = Object.values(hh[d]); const com = f.reduce((s,x)=>s+(x.comp||0),0), cob = f.reduce((s,x)=>s+(x.cob||0),0); return `<tr><td>${fshort(d)}</td><td>${com?Math.round(100*cob/com)+'% cobrado de lo comprometido':'—'}</td><td>${fmtM(f.reduce((s,x)=>s+(x.ven||0),0))}</td></tr>`; }).join('')}</tbody></table></div>`;
+  return h;
+}
 function mesHTML(){
   const ms = mesesHist(); if (!ms.length) return `<div class="list"><div class="empty" style="padding:24px 16px">Todavía no hay cortes guardados.</div></div>`;
   if (!mesSel || !ms.includes(mesSel)) mesSel = ms[ms.length-1];
@@ -1339,5 +1403,13 @@ if (ADMIN) setTimeout(async ()=>{
     if (msgs && msgs.length) { toast('Se cargó solo el Excel nuevo de Drive. '+msgs.join(' ')); await recargar(true); } }
   catch(err){ saving = Math.max(0, saving-1); console.warn('auto', err); }
 }, 1500);
+
+// Mientras la pantalla está abierta, mira cada 10 minutos si el puente dejó un Excel nuevo en Drive (el puente corre cada 15 min).
+if (ADMIN) setInterval(async ()=>{
+  if (saving || document.hidden || V.open) return;
+  try { saving++; const msgs = await api('autoImportar'); saving--;
+    if (msgs && msgs.length) { toast('Había un Excel nuevo en Drive y ya se cargó. '+msgs.join(' ')); await recargar(true); } }
+  catch(err){ saving = Math.max(0, saving-1); console.warn('auto', err); }
+}, 10*60*1000);
 
 renderTabs(); render();

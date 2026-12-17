@@ -57,7 +57,7 @@ async function getData(){
     cancAll: cancAll.map(x => Object.assign({ fecha: x.fecha }, x.x)),
     cancPrev, cancPrevGest,
     hist: hist.map(x => Object.assign({ fecha: x.fecha }, x.x)).sort((a, b) => a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0),
-    meta: Number(c.META_TOTAL) || 150000000,
+    meta: Number(c.META_TOTAL) || 150000000, anaHist: c.ANA_HIST || '{}', archivoDrive: c.AUTO_DEUDA_NOMBRE || '',
     reparto, repartoTs: c.REPARTO_TS || '', repartoAct: c.REPARTO_ACT || '', repartoVend: c.REPARTO_VENDEDORES || 'VIR,ANDRES,GERMAN,BRENDA,TOMAS,JAVIER',
     vend: vend.map(v => ({ k: v.k, n: v.n, c: v.c })),
     fecha: c.FECHA_CORTE || '', importado: c.ULTIMA_IMPORTACION || '', archivo: c.ULTIMO_ARCHIVO || '',
@@ -66,6 +66,7 @@ async function getData(){
     ia: false, version: c.VERSION || '0', hoy: hoy()
   };
 }
+async function guardarAna(txt){ await setCfg('ANA_HIST', txt); return true; }
 async function setMeta(v){ await setCfg('META_TOTAL', Math.round(Number(v)||0)); await log('Cambió la meta de deuda total a '+v); return true; }
 async function saveReparto(map, ts, snap){
   await setCfg('REPARTO', JSON.stringify(map));
@@ -376,7 +377,7 @@ async function traerDeDrive(){
   if (window.COB_AUTO_ERR) throw new Error(window.COB_AUTO_ERR);
   return (msgs.length ? msgs.join(' ') : 'Ya estaba al día.') + ' Archivo en la base: ' + String(r.data[0].nombre).split('|')[0] + '.';
 }
-window.COB = { traerDeDrive, getData, getVersion, saveGestion, saveMati, aplicarRespuestas, saveResp, importarDeuda, importarMaestro, migrar, setMeta, saveReparto, autoImportar };
+window.COB = { guardarAna, traerDeDrive, getData, getVersion, saveGestion, saveMati, aplicarRespuestas, saveResp, importarDeuda, importarMaestro, migrar, setMeta, saveReparto, autoImportar };
 
 // ---------- Arranque: con la sesión de la app, carga los datos y después la pantalla ----------
 window.cobArrancar = async function(){
@@ -389,7 +390,7 @@ window.cobArrancar = async function(){
     QUIEN = p.nombre || p.usuario || session.user.email || '';
     if (p.rol === 'jefa') { try { await autoImportar(); } catch (e) { console.warn('auto', e); } }
     window.BOOT = await getData();
-    const sc = document.createElement('script'); sc.src = 'cob-app.js?v=52'; document.body.appendChild(sc);
+    const sc = document.createElement('script'); sc.src = 'cob-app.js?v=53'; document.body.appendChild(sc);
   } catch (e) { s.textContent = 'Error: ' + (e.message || e); s.classList.add('err'); }
 };
 })();
