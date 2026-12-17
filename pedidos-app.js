@@ -8,7 +8,7 @@ const EST_PED = [['', 'Pendiente'], ['avisado', 'Avisé al vendedor'], ['corregi
 const EST_TIPO = [['', 'Pendiente'], ['cambiado', 'Cambiado en Chess'], ['ok', 'Está bien así']];
 const EST_DEMO = [['', 'Pendiente'], ['pasado', 'Pasado a DEMO'], ['nofact', 'No se factura']];
 const ABIERTO = e => !e;
-let D = null, H = [], G = {}, RAIZ = null, HERR = null, tab = 'ped', vend = 'Todos', ver = 'pend', cargando = false, YO = '', aviso = '', sinBase = false;
+let D = null, H = [], G = {}, DM = null, demoAbierto = false, RAIZ = null, HERR = null, tab = 'ped', vend = 'Todos', ver = 'pend', cargando = false, YO = '', aviso = '', sinBase = false;
 try { const t = localStorage.getItem('ped_tab2'); if (['ped', 'cc', 'msg', 'hist'].includes(t)) tab = t; } catch (_) {}
 
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -23,6 +23,25 @@ const pasa = r => vend === 'Todos' || r.vendedor === vend;
 const kArca = r => 'arca-' + r.nroped;
 const kCc = r => 'cc-' + r.nroped;
 const kTipo = r => 'tipo-' + (String(r.cuit || '').replace(/\D/g, '') || nrm(r.cliente));
+const kCli = c => { const m = /^\s*(\d+)/.exec(String(c || '')); return m ? m[1] : nrm(c); };
+// clientes que siempre piden DEMO: lista propia de la app (ped_demo) + lo que trae la tarea; si la tabla no existe, solo lo de la tarea
+function demoClientes(){
+  const base = (D.demo && D.demo.clientes) || [];
+  if (!DM) return base;
+  const porK = {}; base.forEach(r => porK[kCli(r.cliente)] = r);
+  return Object.values(DM).filter(x => x.activo !== false).map(x => Object.assign({ cliente: x.cliente, nota: x.nota || '', enDemo: [], en01: [] }, porK[x.k] || {}, { desde: x.desde }))
+    .sort((a, b) => ((b.en01 || []).length > 0) - ((a.en01 || []).length > 0) || String(a.cliente).localeCompare(String(b.cliente)));
+}
+async function juntarDemo(d){
+  let filas = [];
+  try { filas = chk(await sb.from('ped_demo').select('*')); } catch (e) { DM = null; return; }
+  DM = {}; filas.forEach(f => DM[f.k] = f);
+  const cand = {};
+  ((d.demo && d.demo.clientes) || []).forEach(r => cand[kCli(r.cliente)] = { cliente: r.cliente, nota: r.nota || '' });
+  (d.arca || []).filter(r => r.empresa === 'DEMO').forEach(r => { const k = kCli(r.cliente); if (!cand[k]) cand[k] = { cliente: r.cliente, nota: 'Detectado en pedidos DEMO el ' + fAR(d.fecha) }; });
+  const nuevos = Object.keys(cand).filter(k => !DM[k]).map(k => ({ k, cliente: cand[k].cliente, nota: cand[k].nota, desde: d.fecha, activo: true, por: 'automático', ts: new Date().toISOString() }));
+  if (nuevos.length) { try { chk(await sb.from('ped_demo').upsert(nuevos)); nuevos.forEach(f => DM[f.k] = f); } catch (e) { console.warn('ped_demo', e); } }
+}
 const kDemo = r => 'demo-' + nrm(r.cliente) + '-' + (r.en01 || []).join('.');
 
 function resumen(d){
@@ -64,6 +83,7 @@ async function getDatos(){
   let gest = {};
   if (!sinBase) { try { chk(await sb.from('ped_gest').select('*')).forEach(g => gest[g.k] = g); } catch (e) { sinBase = true; } }
   if (sinBase) aviso = (aviso ? aviso + ' ' : '') + 'Falta crear las tablas de Control de pedidos en la base: por ahora se ve todo pero no se guardan las gestiones.';
+  if (!sinBase) await juntarDemo(d);
   return { d, hist, gest };
 }
 async function guardar(k, cambios, info){
@@ -151,11 +171,16 @@ function ccHTML(){
     + '<p class="fuente">Una factura cuenta como vencida si tiene saldo y vence antes de la fecha del control. No cuentan notas de crédito ni cuentas internas.</p>';
 }
 function demoHTML(){
-  const dm = (D.demo && D.demo.clientes) || [], l = ver === 'todos' ? dm : dm.filter(r => (r.en01 || []).length && ABIERTO((G[kDemo(r)] || {}).e) === (ver === 'pend'));
+  const dm = demoClientes(), l = ver === 'todos' ? dm : dm.filter(r => (r.en01 || []).length && ABIERTO((G[kDemo(r)] || {}).e) === (ver === 'pend'));
   return (l.length ? '<div class="pd-tab">' + l.map(r => { const a = r.enDemo || [], b = r.en01 || []; return `<div class="pd-row ${b.length && ABIERTO((G[kDemo(r)] || {}).e) ? '' : 'hecho'}">
       <div><div class="nm">${esc(r.cliente)}</div><div class="chips">${b.length ? '<span class="chip mal">Pedido ' + esc(b.join(', ')) + ' en la empresa 01</span><span class="chip med">Preguntar al vendedor si va en DEMO</span>' : ''}${a.length ? '<span class="chip ok">Ya en DEMO: ' + esc(a.join(', ')) + '</span>' : ''}${a.length || b.length ? '' : '<span>Sin pedido hoy</span>'}</div>
       ${r.nota ? `<div class="ln"><b>Comentario:</b> ${esc(r.nota)}</div>` : ''}</div>
       ${b.length ? gestHTML(kDemo(r), EST_DEMO, { cliente: r.cliente, pedidos: b }) : '<div></div>'}</div>`; }).join('') + '</div>' : vacio(ver === 'pend' ? 'No hay clientes de DEMO con pedido en la empresa 01.' : 'Todavía no hay clientes anotados.'))
+    + (DM ? `<details id="pdDemoDet" class="tarjeta" ${demoAbierto ? 'open' : ''}><summary>Todos los clientes que suelen facturar en DEMO (${demoClientes().length})</summary>
+      <div class="pd-bar" style="margin:10px 0"><input id="pdDemoNuevo" type="text" placeholder="Número y nombre del cliente (ej. 1167 WENG XIAOHUI)" style="flex:1;min-width:220px"><button class="mini" data-demo-add="1">Agregar</button></div>
+      <table><thead><tr><th>Cliente</th><th>Desde</th><th>Nota</th><th></th></tr></thead><tbody>${demoClientes().map(r => `<tr><td>${esc(r.cliente)}</td><td>${fAR(r.desde)}</td><td>${esc(r.nota || '')}</td><td class="n"><button class="sec mini" data-demo-del="${esc(kCli(r.cliente))}" title="Sacar de la lista">✕</button></td></tr>`).join('')}</tbody></table>
+      <p class="fuente">La lista se va armando sola: cada cliente que aparece con un pedido en DEMO queda guardado y no se borra solo.</p></details>`
+      : '<p class="fuente">Cuando se cree la tabla ped_demo en la base, la lista de clientes que siempre piden DEMO se va a ir guardando sola.</p>')
     + `<p class="fuente">${esc((D.demo && D.demo.resumen) || '')}</p>`;
 }
 function msgHTML(){
@@ -181,7 +206,7 @@ function render(){
   if (!vs.includes(vend)) vend = 'Todos';
   const abArca = (d.arca || []).filter(r => pasa(r) && ABIERTO((G[kArca(r)] || {}).e));
   const abTipo = (d.cambiarTipo || []).filter(r => conPed(r) && ABIERTO((G[kTipo(r)] || {}).e));
-  const abDemo = ((d.demo && d.demo.clientes) || []).filter(r => (r.en01 || []).length && ABIERTO((G[kDemo(r)] || {}).e));
+  const abDemo = demoClientes().filter(r => (r.en01 || []).length && ABIERTO((G[kDemo(r)] || {}).e));
   const abCc = (d.ctacte || []).filter(r => pasa(r) && ABIERTO((G[kCc(r)] || {}).e));
   const nPed = abArca.length + abTipo.length + abDemo.length;
   const deudaCc = abCc.reduce((t, r) => t + (Number(r.deuda) || 0), 0);
@@ -206,11 +231,23 @@ function render(){
 }
 function toast(m){ let t = document.getElementById('pdToast'); if (!t) { t = document.createElement('div'); t.id = 'pdToast'; t.className = 'pd-toast'; document.body.appendChild(t); } t.textContent = m; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, 2200); }
 async function clic(e){
-  const b = e.target.closest('[data-tab],[data-reload],[data-vend],[data-ver],[data-copiar],[data-avisar]'); if (!b) return;
+  const b = e.target.closest('[data-tab],[data-reload],[data-vend],[data-ver],[data-copiar],[data-avisar],[data-demo-add],[data-demo-del]'); if (!b) return;
   if (b.dataset.reload) return cargar();
   if (b.dataset.tab) { tab = b.dataset.tab; try { localStorage.setItem('ped_tab2', tab); } catch (_) {} return render(); }
   if (b.dataset.vend) { vend = b.dataset.vend; return render(); }
   if (b.dataset.ver) { ver = b.dataset.ver; return render(); }
+  if (b.dataset.demoAdd) {
+    const inp = RAIZ.querySelector('#pdDemoNuevo'), nom = inp && inp.value.trim(); if (!nom) return;
+    try { const k = kCli(nom), f = { k, cliente: nom, nota: 'Agregado a mano', desde: D.fecha, activo: true, por: YO, ts: new Date().toISOString() }; chk(await sb.from('ped_demo').upsert(f)); DM[k] = f; toast('Agregado'); render(); }
+    catch (err) { toast('No se pudo guardar: ' + err.message); }
+    return;
+  }
+  if (b.dataset.demoDel) {
+    const k = b.dataset.demoDel; if (!DM[k] || !confirm('¿Sacar a ' + DM[k].cliente + ' de la lista de DEMO?')) return;
+    try { const f = Object.assign({}, DM[k], { activo: false, ts: new Date().toISOString(), por: YO }); chk(await sb.from('ped_demo').upsert(f)); DM[k] = f; render(); }
+    catch (err) { toast('No se pudo guardar: ' + err.message); }
+    return;
+  }
   if (b.dataset.copiar) { try { await navigator.clipboard.writeText(textoVend(b.dataset.copiar)); toast('Copiado'); } catch (_) { toast('No pude copiar'); } return; }
   if (b.dataset.avisar) {
     const v = b.dataset.avisar; b.disabled = true;
@@ -244,6 +281,7 @@ window.verPedidosApp = function(c, h){
   HERR = h || HERR;
   if (!document.getElementById('pdCss')) { const st = document.createElement('style'); st.id = 'pdCss'; st.textContent = CSS; document.head.appendChild(st); }
   RAIZ = el('div', { id: 'pd' });
+  RAIZ.addEventListener('toggle', e => { if (e.target.id === 'pdDemoDet') demoAbierto = e.target.open; }, true);
   RAIZ.addEventListener('click', clic); RAIZ.addEventListener('change', cambio);
   c.append(RAIZ);
   if (h && h.url) c.append(el('p', { class: 'fuente' }, 'Los datos los sigue armando la tarea programada (pedidos de Chess y padrón de ARCA). ',
