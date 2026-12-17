@@ -82,3 +82,17 @@ details.tarjeta summary{cursor:pointer;font-weight:600}
 .obj-h{margin-top:8px;font-size:13px}.obj-hl{padding:3px 0;border-bottom:1px solid #eee;color:var(--suave)}.obj-acc{display:flex;gap:6px;margin-top:8px;justify-content:flex-end}.obj-form>*{margin-bottom:8px}
 .obj-paso{flex-direction:row!important;text-align:left}.obj-paso input{width:20px!important;height:20px;flex:none;margin:0}.obj-paso span{flex:1}
 .obj-spark{display:flex;gap:6px;align-items:flex-end;height:64px;margin:8px 0}.obj-spark .sp{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;min-width:0}.obj-spark i{display:block;width:70%;background:var(--marca);border-radius:4px 4px 0 0;opacity:.8}.obj-spark small{font-size:10px;color:var(--suave)}
+
+/* Inicio */
+.ini-hero{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;background:linear-gradient(135deg,#0a1a3f,#2563eb);color:#fff;border-radius:16px;padding:20px 22px;margin-bottom:18px}
+.ini-hero h2{margin:0;font-size:24px}.ini-hero p{margin:4px 0 0;color:#cfdcff}
+.ini-hero button{background:#fff;color:var(--navy);border:0;border-radius:999px}
+.ini-grupo{margin-bottom:20px}
+.ini-gt{display:flex;align-items:baseline;gap:10px;margin-bottom:8px;padding-left:10px;border-left:4px solid var(--gc)}
+.ini-gt h3{margin:0;font-size:19px}.ini-gt span{color:var(--suave);font-size:13px}
+.ini-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
+.ini-card{display:flex;align-items:center;gap:14px;text-align:left;background:#fff;color:var(--texto);border:1px solid var(--borde);border-top:4px solid var(--gc);border-radius:14px;padding:16px;font-weight:400;box-shadow:0 1px 3px rgba(15,27,51,.06);transition:transform .12s,box-shadow .12s}
+.ini-card:hover{transform:translateY(-2px);box-shadow:0 6px 16px rgba(15,27,51,.12)}
+.ini-ic{font-size:30px;width:52px;height:52px;display:grid;place-items:center;border-radius:14px;background:color-mix(in srgb,var(--gc) 12%,#fff);flex:none}
+.ini-tx{display:grid;gap:3px;flex:1;min-width:0}.ini-tx b{font-size:16px}.ini-tx small{color:var(--suave);font-size:13px;line-height:1.35}
+.ini-go{color:var(--gc);font-size:22px;font-weight:700}

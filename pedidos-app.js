@@ -45,6 +45,7 @@ async function juntarDemo(d){
 const MODOS = [['', 'Sin preguntar'], ['siempre', 'Siempre en DEMO'], ['aveces', 'A veces']];
 const modoSel = r => DM ? `<select class="modo" data-demo-modo="${esc(kCli(r.cliente))}" aria-label="Qué dice el vendedor">${MODOS.map(([v, t]) => `<option value="${v}" ${v === (r.modo || '') ? 'selected' : ''}>${t}</option>`).join('')}</select>` : '';
 const modoChip = r => r.modo === 'siempre' ? '<span class="chip mal">Confirmado: pasar a DEMO</span>' : r.modo === 'aveces' ? '<span class="chip med">A veces: preguntar al vendedor</span>' : '<span class="chip med">Preguntar al vendedor si va en DEMO</span>';
+const vd = r => '<b>' + esc(r.vendedor) + '</b>' + (r.vendedorScript ? ' <span title="En el pedido figuraba ' + esc(r.vendedorScript) + '" style="opacity:.7">(pedido de ' + esc(r.vendedorScript) + ')</span>' : '');
 const kDemo = r => 'demo-' + nrm(r.cliente) + '-' + (r.en01 || []).join('.');
 
 function resumen(d){
@@ -59,6 +60,23 @@ async function traerScript(){
   const d = await datosScript(HERR);
   if (!d || d.error || !d.fecha) throw new Error(d && d.error ? d.error : 'El script no devolvió datos');
   return d;
+}
+// El vendedor de cada cliente es el de su ruta en Chess (maestro de clientes de Cobranzas), no el que figura en el pedido.
+async function corregirVendedores(d){
+  try {
+    const [vv, ma, de] = await Promise.all([sb.from('cob_vend').select('k,n'), sb.from('cob_maestro').select('cod,m').limit(20000), sb.from('cob_deuda').select('id,r').limit(20000)]);
+    const nom = {}; (vv.data || []).forEach(v => nom[v.k] = v.n);
+    const lista = (d.vendedores || []).map(v => v.n), porN = {}; lista.forEach(n => porN[nrm(n)] = n);
+    const aN = k => { if (!k || k === 'SUPERVISOR' || !nom[k]) return ''; return porN[nrm(nom[k])] || nom[k]; };
+    const cli = {};
+    (de.data || []).forEach(x => { const r = x.r || {}; if (r.t === 'CL') { const n = aN(r.v); if (n) cli[String(r.c)] = n; } });
+    (ma.data || []).forEach(x => { const n = aN((x.m || {}).v); if (n) cli[String(x.cod)] = n; });
+    let cambios = 0;
+    const fix = r => { const c = kCli(r.cliente), n = cli[c]; if (n && n !== r.vendedor) { if (!r.vendedorScript) r.vendedorScript = r.vendedor; const a = (d.vendedores || []).find(v => v.n === r.vendedor), b = (d.vendedores || []).find(v => v.n === n); if (a && typeof a.p === 'number') a.p--; if (b && typeof b.p === 'number') b.p++; r.vendedor = n; cambios++; } };
+    ['arca', 'ctacte', 'cambiarTipo', 'deudores'].forEach(k => (d[k] || []).forEach(r => { if (r && r.vendedor != null) fix(r); }));
+    ((d.demo && d.demo.clientes) || []).forEach(r => { if (r && r.vendedor != null) fix(r); });
+    d._vendFix = cambios;
+  } catch (e) { console.warn('vendedores', e); }
 }
 async function getDatos(){
   aviso = ''; sinBase = false;
@@ -86,6 +104,7 @@ async function getDatos(){
   let gest = {};
   if (!sinBase) { try { chk(await sb.from('ped_gest').select('*')).forEach(g => gest[g.k] = g); } catch (e) { sinBase = true; } }
   if (sinBase) aviso = (aviso ? aviso + ' ' : '') + 'Falta crear las tablas de Control de pedidos en la base: por ahora se ve todo pero no se guardan las gestiones.';
+  await corregirVendedores(d);
   if (!sinBase) await juntarDemo(d);
   return { d, hist, gest };
 }
@@ -153,7 +172,7 @@ const vacio = t => `<div class="tarjeta fuente">${t}</div>`;
 function arcaHTML(){
   const l = filtrarVer((D.arca || []).filter(pasa), kArca), i = D.informe || {};
   return (l.length ? '<div class="pd-tab">' + l.map(r => `<div class="pd-row ${ABIERTO((G[kArca(r)] || {}).e) ? '' : 'hecho'}">
-      <div><div class="nm">${esc(r.cliente)}</div><div class="chips"><span class="chip">Pedido ${esc(r.nroped)}</span><span>${esc(r.vendedor)}</span><span class="chip mal">${esc(r.motivo)}</span><span>Tipo en Chess: ${esc(r.tipoiva)}</span><span>${r.empresa === 'DEMO' ? '<span class="chip ok">DEMO</span>' : 'Empresa 01'}</span></div></div>
+      <div><div class="nm">${esc(r.cliente)}</div><div class="chips"><span class="chip">Pedido ${esc(r.nroped)}</span><span>${vd(r)}</span><span class="chip mal">${esc(r.motivo)}</span><span>Tipo en Chess: ${esc(r.tipoiva)}</span><span>${r.empresa === 'DEMO' ? '<span class="chip ok">DEMO</span>' : 'Empresa 01'}</span></div></div>
       ${gestHTML(kArca(r), EST_PED, { cliente: r.cliente, vendedor: r.vendedor, nroped: r.nroped, motivo: r.motivo })}</div>`).join('') + '</div>' : vacio(ver === 'pend' ? 'No quedan pedidos con problemas de ARCA' + (vend !== 'Todos' ? ' de ' + esc(vend) : '') + '.' : 'Nada para mostrar.'))
     + `<p class="fuente">Informe de ARCA: ${i.error_real || 0} clientes con error real (${i.no_padron || 0} fuera del padrón, ${i.otra_categoria || 0} con otra categoría). Se ignoran ${i.ignorados || 0} que solo coinciden con otra cuenta.</p>`;
 }
@@ -170,7 +189,7 @@ function tipoHTML(){
 function ccHTML(){
   const l = filtrarVer((D.ctacte || []).filter(pasa), kCc).sort((a, b) => b.vencidas - a.vencidas || b.deuda - a.deuda);
   return (l.length ? '<div class="pd-tab">' + l.map(r => `<div class="pd-row ${ABIERTO((G[kCc(r)] || {}).e) ? '' : 'hecho'}">
-      <div><div class="nm">${esc(r.cliente)}</div><div class="chips"><span class="chip">Pedido ${esc(r.nroped)}</span><span>${esc(r.vendedor)}</span><span class="chip med">${esc(r.vencidas)} vencidas</span><span>Deuda vencida <b>${pesos(r.deuda)}</b></span><span>Más antigua ${fAR(r.antigua)}</span></div></div>
+      <div><div class="nm">${esc(r.cliente)}</div><div class="chips"><span class="chip">Pedido ${esc(r.nroped)}</span><span>${vd(r)}</span><span class="chip med">${esc(r.vencidas)} vencidas</span><span>Deuda vencida <b>${pesos(r.deuda)}</b></span><span>Más antigua ${fAR(r.antigua)}</span></div></div>
       ${gestHTML(kCc(r), EST_PED, { cliente: r.cliente, vendedor: r.vendedor, nroped: r.nroped, deuda: r.deuda })}</div>`).join('') + '</div>' : vacio(ver === 'pend' ? 'No quedan pedidos de clientes con más de 2 vencidas' + (vend !== 'Todos' ? ' de ' + esc(vend) : '') + '.' : 'Nada para mostrar.'))
     + '<p class="fuente">Una factura cuenta como vencida si tiene saldo y vence antes de la fecha del control. No cuentan notas de crédito ni cuentas internas.</p>';
 }

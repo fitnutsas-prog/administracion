@@ -366,7 +366,17 @@ async function autoImportar(){
   return msgs;
 }
 
-window.COB = { getData, getVersion, saveGestion, saveMati, aplicarRespuestas, saveResp, importarDeuda, importarMaestro, migrar, setMeta, saveReparto, autoImportar };
+async function traerDeDrive(){
+  window.COB_AUTO_ERR = '';
+  const r = await sb.from('cob_archivos').select('id,tipo,nombre').eq('tipo', 'deuda').order('id', { ascending: false }).limit(1);
+  if (r.error) throw new Error(r.error.message);
+  if (!r.data || !r.data.length) throw new Error('El puente todavía no subió ningún Excel de deuda a la base. Revisá que "Puente Cobranzas → app" esté corriendo en Drive.');
+  await setCfg('AUTO_LOCK', ''); await setCfg('AUTO_DEUDA_NOMBRE', ''); await setCfg('AUTO_DEUDA_ID', 0);
+  const msgs = await autoImportar();
+  if (window.COB_AUTO_ERR) throw new Error(window.COB_AUTO_ERR);
+  return (msgs.length ? msgs.join(' ') : 'Ya estaba al día.') + ' Archivo en la base: ' + String(r.data[0].nombre).split('|')[0] + '.';
+}
+window.COB = { traerDeDrive, getData, getVersion, saveGestion, saveMati, aplicarRespuestas, saveResp, importarDeuda, importarMaestro, migrar, setMeta, saveReparto, autoImportar };
 
 // ---------- Arranque: con la sesión de la app, carga los datos y después la pantalla ----------
 window.cobArrancar = async function(){
@@ -379,7 +389,7 @@ window.cobArrancar = async function(){
     QUIEN = p.nombre || p.usuario || session.user.email || '';
     if (p.rol === 'jefa') { try { await autoImportar(); } catch (e) { console.warn('auto', e); } }
     window.BOOT = await getData();
-    const sc = document.createElement('script'); sc.src = 'cob-app.js?v=50'; document.body.appendChild(sc);
+    const sc = document.createElement('script'); sc.src = 'cob-app.js?v=51'; document.body.appendChild(sc);
   } catch (e) { s.textContent = 'Error: ' + (e.message || e); s.classList.add('err'); }
 };
 })();

@@ -92,7 +92,7 @@ if (VENDOR_MODE) {
 document.getElementById('fechaCorte').textContent = BOOT.fecha || 'sin importar';
 if (MATI_MODE) { const mt = document.querySelector('header.top .meta'); mt.innerHTML = mt.innerHTML.replace(/·\s*ordenado de mayor a menor deuda/, '· tus clientes para visitar'); }
 function headerInfo(){
-  document.getElementById('whoAmI').innerHTML = (ADMIN ? `<button class="btn ghost" id="btnMaestro" title="Elegí el Excel del maestro de clientes (plantillaClientesAR): direcciones, teléfonos y vendedor de los conjuntos">Cargar maestro</button><button class="btn upd" id="btnImport" title="Elegí el Excel por_prioridad más nuevo y se actualiza la deuda">↻ Importar Excel de deuda</button><input type="file" id="fileDeuda" accept=".xlsx,.xls" hidden><input type="file" id="fileMaestro" accept=".xlsx,.xls" hidden>` : '') +
+  document.getElementById('whoAmI').innerHTML = (ADMIN ? `<button class="btn ghost" id="btnMaestro" title="Elegí el Excel del maestro de clientes (plantillaClientesAR): direcciones, teléfonos y vendedor de los conjuntos">Cargar maestro</button><button class="btn upd" id="btnDrive" title="Trae ahora el último Excel por_prioridad que dejó el puente de Drive">⟳ Traer de Drive</button><button class="btn ghost" id="btnImport" title="Elegí el Excel por_prioridad más nuevo y se actualiza la deuda">↻ Importar Excel de deuda</button><input type="file" id="fileDeuda" accept=".xlsx,.xls" hidden><input type="file" id="fileMaestro" accept=".xlsx,.xls" hidden>` : '') +
     `<span class="upd-info">${esc(USER.nombre || USER.email || '')}${BOOT.importado ? ' · actualizado ' + esc(BOOT.importado) : ''}${ADMIN && BOOT.archivo ? '<br>' + esc(BOOT.archivo) : ''}</span>`;
 }
 headerInfo();
@@ -320,6 +320,11 @@ view.addEventListener('change', e=>{
   G[id] = cur; save(id, cur); renderTabs(); render();
 });
 document.getElementById('whoAmI').addEventListener('click', async e=>{
+  if (e.target.closest('#btnDrive')) {
+    setSave('Trayendo de Drive…'); saving++;
+    try { const msg = await api('traerDeDrive'); toast(msg); saving--; await recargar(true); }
+    catch(err){ saving--; setSave('Error al traer', true); toast(err.message||String(err)); headerInfo(); }
+    return; }
   if (e.target.closest('#btnImport')) { document.getElementById('fileDeuda').click(); return; }
   if (e.target.closest('#btnMaestro')) { document.getElementById('fileMaestro').click(); return; }
 });
