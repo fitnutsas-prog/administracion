@@ -114,13 +114,45 @@ function botonAbrir(h) {
     el('button', { class: 'sec' }, 'Abrir herramienta')) : null;
 }
 
+// Inicio: dos bloques (Cobranzas y Controles) más el calendario del día a día.
+const INICIO = [
+  { titulo: 'Cobranzas', sub: 'Deuda, mensajes y reunión semanal', color: '#16803c', items: [
+    { id: 'cobranzas', icono: '💰', nombre: 'Cobranzas por Vendedor', desc: 'Deuda de cada vendedor, gestiones y compromisos de pago.' },
+    { id: 'mensajes', icono: '💬', nombre: 'Mensajes de Cobranza', desc: 'Mensajes listos para mandar a los clientes con deuda.' },
+    { id: 'mati', icono: '🤝', nombre: 'Reunión con Matías', desc: 'Clientes de Mati: comentarios y decisiones para la reunión.' }] },
+  { titulo: 'Controles', sub: 'Pedidos, precios y stock', color: '#2563eb', items: [
+    { id: 'pedidos', icono: '📦', nombre: 'Control de pedidos', desc: 'Pedidos trabados por ARCA o cuenta corriente, y clientes DEMO.' },
+    { id: 'precios', icono: '🏷️', nombre: 'Control de precios y stock', desc: 'Artículos sin precio de compra, repetidos y diferencias.' }] },
+  { titulo: 'Día a día', sub: 'Lo que hay que hacer hoy', color: '#a35f00', items: [
+    { id: 'calendario', icono: '📅', nombre: 'Calendario de Juan', desc: 'Rutina diaria, tareas de cada día y cierre de mes.' }] }
+];
 function verInicio(c) {
-  c.append(el('div', { class: 'grilla' }, herramientas.map(h =>
-    el('div', { class: 'tarjeta' },
-      el('strong', {}, h.nombre),
-      el('span', {}, h.descripcion || ''),
-      el('span', { class: 'fuente' }, 'Sale de: ' + (h.fuente || '—')),
-      el('div', {}, el('button', { onclick: () => mostrar(h.id) }, 'Entrar'))))));
+  const hoy = new Date(), hora = hoy.getHours();
+  const saludo = hora < 12 ? 'Buen día' : hora < 20 ? 'Buenas tardes' : 'Buenas noches';
+  const nombre = String(perfil.nombre || '').split(' ')[0];
+  const fecha = hoy.toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' });
+  const dispo = id => herramientas.find(x => x.id === id);
+  const usados = new Set();
+  c.append(el('div', { class: 'ini-hero' },
+    el('div', {}, el('h2', {}, `${saludo}${nombre ? ', ' + nombre : ''} 👋`), el('p', {}, fecha.charAt(0).toUpperCase() + fecha.slice(1))),
+    el('button', { class: 'sec', onclick: () => mostrar('calendario') }, '📅 Ver las tareas de hoy')));
+  INICIO.forEach(g => {
+    const items = g.items.filter(x => dispo(x.id));
+    items.forEach(x => usados.add(x.id));
+    if (!items.length) return;
+    c.append(el('section', { class: 'ini-grupo', style: '--gc:' + g.color },
+      el('div', { class: 'ini-gt' }, el('h3', {}, g.titulo), el('span', {}, g.sub)),
+      el('div', { class: 'ini-cards' }, items.map(x =>
+        el('button', { class: 'ini-card', onclick: () => mostrar(x.id) },
+          el('span', { class: 'ini-ic' }, x.icono),
+          el('span', { class: 'ini-tx' }, el('b', {}, x.nombre), el('small', {}, x.desc)),
+          el('span', { class: 'ini-go' }, '→'))))));
+  });
+  const otras = herramientas.filter(h => !usados.has(h.id));
+  if (otras.length) c.append(el('section', { class: 'ini-grupo', style: '--gc:#5b6780' },
+    el('div', { class: 'ini-gt' }, el('h3', {}, 'Otras')),
+    el('div', { class: 'ini-cards' }, otras.map(h => el('button', { class: 'ini-card', onclick: () => mostrar(h.id) },
+      el('span', { class: 'ini-ic' }, '🧩'), el('span', { class: 'ini-tx' }, el('b', {}, h.nombre), el('small', {}, h.descripcion || '')), el('span', { class: 'ini-go' }, '→'))))));
 }
 
 function verExterna(c, h) {
