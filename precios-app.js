@@ -118,8 +118,13 @@ async function traerChess(cred){
   out.generado = new Date().toISOString(); out.compra_fecha = cf;
   return out;
 }
+const guardarUlt = d => { try { localStorage.setItem('pr_ult', JSON.stringify({ t: Date.now(), d })); } catch (_) {} };
+const leerUlt = () => { try { return JSON.parse(localStorage.getItem('pr_ult') || 'null'); } catch (_) { return null; } };
+let tFresco = 0;
 async function cargar(forzar){
   if (cargando) return;
+  // datos de hace menos de 10 minutos: no se vuelve a consultar (Chess limita la cantidad de consultas y responde 429)
+  if (!forzar && D && Date.now() - tFresco < 600000) { render(); return; }
   cargando = true; error = ''; render();
   const cred = credGuardada();
   try {
@@ -127,7 +132,12 @@ async function cargar(forzar){
       try { D = await traerChess(cred); fuente = 'chess'; aviso = ''; }
       catch (e) { aviso = 'No pude consultar Chess directo (' + e.message + '). Se muestran los datos del script.'; D = await traerScript(forzar); fuente = 'script'; }
     } else { D = await traerScript(forzar); fuente = 'script'; aviso = ''; }
-  } catch (e) { error = e.message; }
+    tFresco = Date.now(); guardarUlt(D);
+  } catch (e) {
+    const u = leerUlt();
+    if (u && u.d) { D = u.d; aviso = 'No pude actualizar ahora (Chess limita la cantidad de consultas seguidas; esperá unos minutos y tocá Actualizar). Se muestran los últimos datos guardados, de ' + new Date(u.t).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' }) + '.'; }
+    else error = e.message;
+  }
   cargando = false; render();
 }
 
@@ -170,7 +180,7 @@ function render(){
   const foco = document.activeElement && document.activeElement.id === 'prBuscar'; const abierto = !!(document.getElementById('prCon') || {}).open;
   if (!D) {
     RAIZ.innerHTML = error
-      ? `<div class="tarjeta"><p class="error">No pude traer los datos: ${esc(error)}</p><p class="fuente">${/Failed to fetch/.test(error) ? 'Al navegador le falló la conexión con el script de Google (puede ser una demora o un bloqueo). Probá "Reintentar" o consultá Chess directo con tu usuario.' : ''}</p><button data-act="reint">Reintentar</button></div>${conexionHTML()}`
+      ? `<div class="tarjeta"><p class="error">No pude traer los datos: ${esc(error)}</p><p class="fuente">${/Failed to fetch/.test(error) ? 'El script no pudo traer los datos: lo más probable es que Chess esté limitando las consultas seguidas (error 429). Esperá unos 10 minutos sin tocar nada y tocá "Reintentar".' : ''}</p><button data-act="reint">Reintentar</button></div>${conexionHTML()}`
       : '<p class="fuente">Consultando Chess… puede tardar unos segundos.</p>';
     return;
   }
