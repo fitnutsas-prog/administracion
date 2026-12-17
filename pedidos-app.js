@@ -153,9 +153,9 @@ function ccHTML(){
 function demoHTML(){
   const dm = (D.demo && D.demo.clientes) || [], l = ver === 'todos' ? dm : dm.filter(r => (r.en01 || []).length && ABIERTO((G[kDemo(r)] || {}).e) === (ver === 'pend'));
   return (l.length ? '<div class="pd-tab">' + l.map(r => { const a = r.enDemo || [], b = r.en01 || []; return `<div class="pd-row ${b.length && ABIERTO((G[kDemo(r)] || {}).e) ? '' : 'hecho'}">
-      <div><div class="nm">${esc(r.cliente)}</div><div class="chips">${b.length ? '<span class="chip mal">Pasar a DEMO: ' + esc(b.join(', ')) + '</span>' : ''}${a.length ? '<span class="chip ok">Ya en DEMO: ' + esc(a.join(', ')) + '</span>' : ''}${a.length || b.length ? '' : '<span>Sin pedido hoy</span>'}</div>
+      <div><div class="nm">${esc(r.cliente)}</div><div class="chips">${b.length ? '<span class="chip mal">Pedido ' + esc(b.join(', ')) + ' en la empresa 01</span><span class="chip med">Preguntar al vendedor si va en DEMO</span>' : ''}${a.length ? '<span class="chip ok">Ya en DEMO: ' + esc(a.join(', ')) + '</span>' : ''}${a.length || b.length ? '' : '<span>Sin pedido hoy</span>'}</div>
       ${r.nota ? `<div class="ln"><b>Comentario:</b> ${esc(r.nota)}</div>` : ''}</div>
-      ${b.length ? gestHTML(kDemo(r), EST_DEMO, { cliente: r.cliente, pedidos: b }) : '<div></div>'}</div>`; }).join('') + '</div>' : vacio(ver === 'pend' ? 'No hay pedidos para pasar a DEMO.' : 'Todavía no hay clientes anotados.'))
+      ${b.length ? gestHTML(kDemo(r), EST_DEMO, { cliente: r.cliente, pedidos: b }) : '<div></div>'}</div>`; }).join('') + '</div>' : vacio(ver === 'pend' ? 'No hay clientes de DEMO con pedido en la empresa 01.' : 'Todavía no hay clientes anotados.'))
     + `<p class="fuente">${esc((D.demo && D.demo.resumen) || '')}</p>`;
 }
 function msgHTML(){
@@ -190,14 +190,14 @@ function render(){
   const conVer = tab === 'ped' || tab === 'cc', conVend = tab !== 'hist';
   let h = `<div class="pd-top"><span class="fuente">Control del <b>${fAR(d.fecha)}</b>${d.padron ? ' · ' + esc(d.padron) : ''}${d.proxima ? ' · Próxima corrida: ' + esc(d.proxima) : ''} · ${d.pedidos || 0} pedidos sin facturar revisados (${d.clientes || 0} clientes)</span><button class="sec mini" data-reload="1">Actualizar</button></div>
     ${aviso ? `<div class="aviso">${esc(aviso)}</div>` : ''}
-    <div class="kp"><div>Pedidos · mal en ARCA<b class="${abArca.length ? 'v' : ''}">${abArca.length}</b>sin resolver</div><div>Pedidos · cambiar tipo<b class="${abTipo.length ? 'n' : ''}">${abTipo.length}</b>clientes con pedido</div><div>Pedidos · pasar a DEMO<b class="${abDemo.length ? 'n' : ''}">${abDemo.length}</b>clientes</div><div>Cta Cte · más de 2 vencidas<b class="${abCc.length ? 'v' : ''}">${abCc.length}</b>pedidos trabados · ${pesos(deudaCc)}</div></div>
+    <div class="kp"><div>Pedidos · mal en ARCA<b class="${abArca.length ? 'v' : ''}">${abArca.length}</b>sin resolver</div><div>Pedidos · cambiar tipo<b class="${abTipo.length ? 'n' : ''}">${abTipo.length}</b>clientes con pedido</div><div>Pedidos · suelen facturar en DEMO<b class="${abDemo.length ? 'n' : ''}">${abDemo.length}</b>clientes</div><div>Cta Cte · más de 2 vencidas<b class="${abCc.length ? 'v' : ''}">${abCc.length}</b>pedidos trabados · ${pesos(deudaCc)}</div></div>
     <div class="pd-tabs">${tabs.map(([k, n, c]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}">${n}${c !== '' ? '<small>' + c + '</small>' : ''}</button>`).join('')}</div>`;
   if (conVend || conVer) h += `<div class="pd-bar">${conVend ? vs.map(v => { const p = v === 'Todos' ? null : (d.vendedores || []).find(x => x.n === v); return `<button class="chipb ${v === vend ? 'on' : ''}" data-vend="${esc(v)}">${esc(v)}${p ? ' (' + p.p + ')' : ''}</button>`; }).join('') : ''}
     ${conVer ? `<span class="pd-seg">${[['pend', 'Pendientes'], ['hechos', 'Resueltos'], ['todos', 'Todos']].map(([k, t]) => `<button data-ver="${k}" class="${ver === k ? 'on' : ''}">${t}</button>`).join('')}</span>` : ''}</div>`;
   if (tab === 'ped') h += `<p class="fuente" style="margin-top:0">Pedidos cargados que no se pueden facturar porque el cliente tiene un problema de datos (ARCA, tipo de contribuyente, empresa).</p>`
     + sec('ARCA: pedidos con el cliente mal inscripto', abArca.length + ' sin resolver') + arcaHTML()
     + sec('Cambiar el tipo de contribuyente en Chess', 'solo clientes con pedido') + tipoHTML()
-    + sec('Pedidos para pasar a DEMO', abDemo.length + ' sin resolver') + demoHTML();
+    + sec('Clientes que suelen facturar en DEMO', 'preguntar al vendedor · ' + abDemo.length + ' con pedido en la empresa 01') + demoHTML();
   else if (tab === 'cc') h += `<p class="fuente" style="margin-top:0">Pedidos cargados de clientes con más de 2 facturas vencidas: hay que avisar que paguen antes de facturar.</p>`
     + sec('Pedidos trabados por deuda', abCc.length + ' sin resolver · ' + pesos(deudaCc)) + ccHTML();
   else if (tab === 'msg') h += msgHTML();
