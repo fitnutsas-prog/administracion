@@ -243,6 +243,18 @@ async function verCalendario(c, h) {
           } }),
           el('span', { class: 'txt' }, (tipo === 'rutina' ? (i + 1) + '. ' : '') + x.titulo),
           x.repeticion !== 'unica' ? el('span', { class: 'etq ' + tipo }, x.repeticion.replace('_', ' ')) : null,
+          el('button', { class: 'sec mini', title: 'Editar', onclick: ev => {
+            const fila = ev.target.closest('.fila'); const inp = el('input', { value: x.titulo, class: 'txt' });
+            const guardar = async () => {
+              const v = inp.value.trim(); if (!v || v === x.titulo) return mostrar('calendario');
+              const r = await sb.from('cal_tareas').update({ titulo: v }).eq('id', x.id);
+              if (r.error) return alert('No se pudo guardar: ' + r.error.message);
+              mostrar('calendario');
+            };
+            inp.addEventListener('keydown', e => { if (e.key === 'Enter') guardar(); if (e.key === 'Escape') mostrar('calendario'); });
+            fila.replaceChildren(el('span', {}, ''), inp, el('button', { class: 'mini', onclick: guardar }, 'Guardar'), el('button', { class: 'sec mini', onclick: () => mostrar('calendario') }, 'Cancelar'));
+            inp.focus();
+          } }, '✎'),
           el('button', { class: 'sec mini', title: 'Eliminar', onclick: async () => {
             if (!confirm(x.repeticion === 'unica' ? '¿Eliminar esta tarea?' : '¿Eliminar esta tarea de todos los días en que se repite?')) return;
             await sb.from('cal_tareas').update({ activa: false }).eq('id', x.id); mostrar('calendario');
