@@ -136,14 +136,11 @@ let diaCal = new Date();
 // Lo que traía el script viejo "Calendario Juan": rutina, tareas fijas de cada día de la semana y cierre de mes.
 // La primera vez que la jefa abre el calendario se cargan las que falten; después se editan desde acá.
 const MARCA_SCRIPT = 'Anular los que ya salieron y Remitar chat día anterior';
+const RUTINA_NUEVA = ['Imputar pagos', 'Hacer liquidaciones', 'Ver pedidos para remitar, en Control de pedidos y Cta Cte. Mandar los mensajes a vendedores'];
 const SEMILLAS = [
-  { tipo: 'rutina', rep: 'diaria', orden: 1, t: MARCA_SCRIPT },
-  { tipo: 'rutina', rep: 'diaria', orden: 2, t: 'Imputar todos los pagos' },
-  { tipo: 'rutina', rep: 'diaria', orden: 3, t: 'Enviar mensaje a vendedores y revisar que los montos se hayan actualizado con lo que realmente deben' },
-  { tipo: 'rutina', rep: 'diaria', orden: 4, t: 'Habilitar clientes' },
-  { tipo: 'rutina', rep: 'diaria', orden: 5, t: 'Hacer liquidaciones' },
-  { tipo: 'rutina', rep: 'diaria', orden: 6, t: 'Remitar pedidos' },
-  { tipo: 'rutina', rep: 'diaria', orden: 7, t: 'Arqueo' },
+  { tipo: 'rutina', rep: 'diaria', orden: 1, t: RUTINA_NUEVA[0] },
+  { tipo: 'rutina', rep: 'diaria', orden: 2, t: RUTINA_NUEVA[1] },
+  { tipo: 'rutina', rep: 'diaria', orden: 3, t: RUTINA_NUEVA[2] },
   ...[[1, 'Enviar mensaje de cuenta corriente de administración'], [1, 'Llamar a Villar y a Lucas Palma'], [1, 'Cargar remitos de proveedores en el sistema'],
     [2, 'Cargar remitos de proveedores en el sistema'], [3, 'Cargar las facturas'], [3, 'Hacer los sobres'],
     [4, 'Enviar mensaje de cuenta corriente de administración'], [4, 'Llamar a Villar y a Lucas Palma'], [4, 'Hacer lo de ARCA'],
@@ -205,13 +202,36 @@ async function moverTarea(lista, i, d) {
   if (err) return alert('No se pudo mover: ' + err.error.message);
   mostrar('calendario');
 }
+// Rutina diaria definida por Victoria el 17/12/2026: 3 pasos. Se aplica una sola vez.
+async function migrarRutina(filas) {
+  if (!esJefa()) return false;
+  let hecho = false;
+  try { hecho = localStorage.getItem('cal_rutina3') === '1'; } catch (_) {}
+  const m = await sb.from('cal_aviso').select('*').eq('k', 'rutina-3-pasos');
+  if (!m.error && (m.data || []).length) hecho = true;
+  if (hecho) return false;
+  const rut = (filas || []).filter(x => x.tipo === 'rutina' && x.repeticion === 'diaria');
+  const usadas = new Set();
+  for (const [i, t] of RUTINA_NUEVA.entries()) {
+    const clave = [['imputar'], ['liquidaciones'], ['remitar']][i][0];
+    const ya = rut.find(x => !usadas.has(x.id) && (nrmT(x.titulo) === nrmT(t) || nrmT(x.titulo).includes(clave)) );
+    if (ya) { usadas.add(ya.id); await sb.from('cal_tareas').update({ titulo: t, orden: i + 1 }).eq('id', ya.id); }
+    else await sb.from('cal_tareas').insert({ titulo: t, tipo: 'rutina', repeticion: 'diaria', activa: true, orden: i + 1 });
+  }
+  for (const x of rut) if (!usadas.has(x.id)) await sb.from('cal_tareas').update({ activa: false }).eq('id', x.id);
+  try { localStorage.setItem('cal_rutina3', '1'); } catch (_) {}
+  if (!m.error) await sb.from('cal_aviso').upsert({ k: 'rutina-3-pasos', texto: 'ok', por: perfil?.nombre || '', ts: new Date().toISOString() });
+  return true;
+}
 async function verCalendario(c, h) {
   const fecha = iso(diaCal);
   let [t, ti] = await Promise.all([
     sb.from('cal_tareas').select('*').eq('activa', true).order('orden'),
     sb.from('cal_tildes').select('*').eq('fecha', fecha)
   ]);
-  if (await sembrarCalendario(t.data)) t = await sb.from('cal_tareas').select('*').eq('activa', true).order('orden');
+  const sem = await sembrarCalendario(t.data);
+  if (sem) t = await sb.from('cal_tareas').select('*').eq('activa', true).order('orden');
+  if (await migrarRutina(t.data)) t = await sb.from('cal_tareas').select('*').eq('activa', true).order('orden');
   const mesK = fecha.slice(0, 7);
   const av = await sb.from('cal_aviso').select('*');
   const sinAviso = !!av.error;
