@@ -7,7 +7,7 @@ const TZ = 'America/Argentina/Cordoba';
 const EST_PED = [['', 'Pendiente'], ['avisado', 'Avisé al vendedor'], ['corregido', 'Corregido en Chess'], ['pago', 'Pagó: se factura'], ['nofact', 'No se factura']];
 const EST_TIPO = [['', 'Pendiente'], ['cambiado', 'Cambiado en Chess'], ['ok', 'Está bien así']];
 const EST_DEMO = [['', 'Pendiente'], ['pasado', 'Pasado a DEMO'], ['nofact', 'No se factura']];
-const ABIERTO = e => !e || e === 'avisado';
+const ABIERTO = e => !e;
 let D = null, H = [], G = {}, RAIZ = null, HERR = null, tab = 'ped', vend = 'Todos', ver = 'pend', cargando = false, YO = '', aviso = '', sinBase = false;
 try { const t = localStorage.getItem('ped_tab2'); if (['ped', 'cc', 'msg', 'hist'].includes(t)) tab = t; } catch (_) {}
 
@@ -106,7 +106,7 @@ const CSS = `
 #pd .chip{background:var(--hl);color:var(--marca);border-radius:999px;padding:2px 8px;font-weight:600}
 #pd .chip.mal{background:#fdecea;color:var(--rojo)}#pd .chip.med{background:#fff4e0;color:var(--naranja)}#pd .chip.ok{background:#e7f4ec;color:var(--acento)}
 #pd .ln{font-size:13px;line-height:1.4;margin-top:4px}#pd .ln b{color:var(--suave);font-weight:600}
-#pd .gest{display:grid;gap:6px}#pd .gest select,#pd .gest input{width:100%;font:inherit;font-size:13px}
+#pd .gest{display:grid;gap:4px;justify-items:end;align-content:start}#pd .envio{flex-direction:row;align-items:center;gap:8px;font-size:15px;font-weight:600;color:var(--texto);cursor:pointer}#pd .envio input{width:22px;height:22px;accent-color:var(--acento);cursor:pointer}#pd .gest select,#pd .gest input{width:100%;font:inherit;font-size:13px}
 #pd .ok2{font-size:12px;color:var(--suave)}
 #pd .kp{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-bottom:12px}
 #pd .kp div{background:#fff;border:1px solid var(--borde);border-radius:10px;padding:10px 12px;font-size:12px;color:var(--suave)}
@@ -119,11 +119,10 @@ const CSS = `
 @media (max-width:760px){#pd .pd-row{grid-template-columns:1fr}#pd .pd-seg{margin-left:0}}
 `;
 function gestHTML(k, opciones, extra){
-  const g = G[k] || {};
+  const g = G[k] || {}, ok = !!g.e;
   return `<div class="gest" data-k="${esc(k)}" data-info="${esc(JSON.stringify(extra || {}))}">
-    <select data-f="e" aria-label="Qué se hizo">${opciones.map(([v, t]) => `<option value="${v}" ${v === (g.e || '') ? 'selected' : ''}>${t}</option>`).join('')}</select>
-    <input type="text" data-f="nota" value="${esc(g.nota || '')}" placeholder="Nota (si querés)">
-    <span class="ok2">${g.ts ? 'Guardado ' + fhora(g.ts) + (g.por ? ' · ' + esc(g.por) : '') : ''}</span></div>`;
+    <label class="envio"><input type="checkbox" data-f="e" ${ok ? 'checked' : ''}> Enviado</label>
+    <span class="ok2">${ok && g.ts ? 'Enviado ' + fhora(g.ts) + (g.por ? ' · ' + esc(g.por) : '') : ''}</span></div>`;
 }
 const filtrarVer = (l, kf) => ver === 'todos' ? l : l.filter(r => ABIERTO((G[kf(r)] || {}).e) === (ver === 'pend'));
 const vacio = t => `<div class="tarjeta fuente">${t}</div>`;
@@ -163,13 +162,13 @@ function msgHTML(){
   const vs = vendedores().filter(v => vend === 'Todos' || v === vend);
   const items = vs.map(v => ({ v, t: textoVend(v), n: pendVend(v).length })).filter(x => x.n);
   if (!items.length) return vacio('Ningún vendedor tiene pedidos pendientes de avisar o corregir.');
-  return '<p class="fuente" style="margin-top:0">Un mensaje por vendedor con sus pedidos trabados (ARCA y más de 2 vencidas) que todavía no se resolvieron. Al mandarlo, tocá "Marcar avisados".</p>' + items.map(x => `<div class="tarjeta"><b>${esc(x.v)}</b> <span class="fuente">${x.n} pedido${x.n === 1 ? '' : 's'}</span>
-    <pre class="msg">${esc(x.t)}</pre><div class="pd-bar" style="margin:0"><button class="sec mini" data-copiar="${esc(x.v)}">Copiar</button><a href="https://wa.me/?text=${encodeURIComponent(x.t)}" target="_blank" rel="noopener"><button class="sec mini" type="button">Abrir en WhatsApp</button></a><button class="mini" data-avisar="${esc(x.v)}">Marcar avisados</button></div></div>`).join('');
+  return '<p class="fuente" style="margin-top:0">Un mensaje por vendedor con sus pedidos trabados (ARCA y más de 2 vencidas) que todavía no se resolvieron. Al mandarlo, tocá "Marcar enviados".</p>' + items.map(x => `<div class="tarjeta"><b>${esc(x.v)}</b> <span class="fuente">${x.n} pedido${x.n === 1 ? '' : 's'}</span>
+    <pre class="msg">${esc(x.t)}</pre><div class="pd-bar" style="margin:0"><button class="sec mini" data-copiar="${esc(x.v)}">Copiar</button><a href="https://wa.me/?text=${encodeURIComponent(x.t)}" target="_blank" rel="noopener"><button class="sec mini" type="button">Abrir en WhatsApp</button></a><button class="mini" data-avisar="${esc(x.v)}">Marcar enviados</button></div></div>`).join('');
 }
 function histHTML(){
   const hechos = {}; Object.values(G).forEach(g => { if (!g.e || !g.ts) return; const m = String(g.ts).slice(0, 7); hechos[m] = hechos[m] || {}; hechos[m][g.e] = (hechos[m][g.e] || 0) + 1; });
   const meses = Object.keys(hechos).sort().reverse().slice(0, 6);
-  const nom = Object.fromEntries(EST_PED.concat(EST_TIPO, EST_DEMO));
+  const nom = Object.assign(Object.fromEntries(EST_PED.concat(EST_TIPO, EST_DEMO)), { enviado: 'Enviados' });
   return `<h2 style="margin-top:0">Controles guardados</h2>${H.length ? `<div class="tarjeta"><table><thead><tr><th>Control</th><th class="n">Pedidos</th><th class="n">ARCA</th><th class="n">Cambiar tipo</th><th class="n">+2 vencidas</th><th class="n">Pasar a DEMO</th></tr></thead><tbody>
     ${H.map(h => { const r = h.r || {}; return `<tr><td>${fAR(h.fecha)}</td><td class="n">${r.ped || 0}</td><td class="n">${r.arca || 0}</td><td class="n">${r.tipo || 0}</td><td class="n">${r.cc || 0}</td><td class="n">${r.demo || 0}</td></tr>`; }).join('')}</tbody></table>
     <p class="fuente">Se guarda un control cada vez que la tarea programada deja uno nuevo y alguien abre esta pantalla.</p></div>` : vacio(sinBase ? 'Cuando se creen las tablas en la base, acá van a quedar todos los controles.' : 'Todavía no hay controles guardados.')}
@@ -187,11 +186,11 @@ function render(){
   const nPed = abArca.length + abTipo.length + abDemo.length;
   const deudaCc = abCc.reduce((t, r) => t + (Number(r.deuda) || 0), 0);
   const nMsg = vendedores().filter(v => (vend === 'Todos' || v === vend) && pendVend(v).length).length;
-  const tabs = [['ped', 'PEDIDOS', nPed], ['cc', 'CTAS CTES', abCc.length], ['msg', 'Mensajes', nMsg], ['hist', 'Historial', '']];
+  const tabs = [['ped', 'Pedidos', nPed], ['cc', 'Cta Cte', abCc.length], ['msg', 'Mensajes', nMsg], ['hist', 'Historial', '']];
   const conVer = tab === 'ped' || tab === 'cc', conVend = tab !== 'hist';
   let h = `<div class="pd-top"><span class="fuente">Control del <b>${fAR(d.fecha)}</b>${d.padron ? ' · ' + esc(d.padron) : ''}${d.proxima ? ' · Próxima corrida: ' + esc(d.proxima) : ''} · ${d.pedidos || 0} pedidos sin facturar revisados (${d.clientes || 0} clientes)</span><button class="sec mini" data-reload="1">Actualizar</button></div>
     ${aviso ? `<div class="aviso">${esc(aviso)}</div>` : ''}
-    <div class="kp"><div>PEDIDOS · mal en ARCA<b class="${abArca.length ? 'v' : ''}">${abArca.length}</b>sin resolver</div><div>PEDIDOS · cambiar tipo<b class="${abTipo.length ? 'n' : ''}">${abTipo.length}</b>clientes con pedido</div><div>PEDIDOS · pasar a DEMO<b class="${abDemo.length ? 'n' : ''}">${abDemo.length}</b>clientes</div><div>CTAS CTES · más de 2 vencidas<b class="${abCc.length ? 'v' : ''}">${abCc.length}</b>pedidos trabados · ${pesos(deudaCc)}</div></div>
+    <div class="kp"><div>Pedidos · mal en ARCA<b class="${abArca.length ? 'v' : ''}">${abArca.length}</b>sin resolver</div><div>Pedidos · cambiar tipo<b class="${abTipo.length ? 'n' : ''}">${abTipo.length}</b>clientes con pedido</div><div>Pedidos · pasar a DEMO<b class="${abDemo.length ? 'n' : ''}">${abDemo.length}</b>clientes</div><div>Cta Cte · más de 2 vencidas<b class="${abCc.length ? 'v' : ''}">${abCc.length}</b>pedidos trabados · ${pesos(deudaCc)}</div></div>
     <div class="pd-tabs">${tabs.map(([k, n, c]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}">${n}${c !== '' ? '<small>' + c + '</small>' : ''}</button>`).join('')}</div>`;
   if (conVend || conVer) h += `<div class="pd-bar">${conVend ? vs.map(v => { const p = v === 'Todos' ? null : (d.vendedores || []).find(x => x.n === v); return `<button class="chipb ${v === vend ? 'on' : ''}" data-vend="${esc(v)}">${esc(v)}${p ? ' (' + p.p + ')' : ''}</button>`; }).join('') : ''}
     ${conVer ? `<span class="pd-seg">${[['pend', 'Pendientes'], ['hechos', 'Resueltos'], ['todos', 'Todos']].map(([k, t]) => `<button data-ver="${k}" class="${ver === k ? 'on' : ''}">${t}</button>`).join('')}</span>` : ''}</div>`;
@@ -218,8 +217,8 @@ async function clic(e){
     try {
       const l = (D.arca || []).filter(r => r.vendedor === v && !(G[kArca(r)] || {}).e).map(r => [kArca(r), r])
         .concat((D.ctacte || []).filter(r => r.vendedor === v && !(G[kCc(r)] || {}).e).map(r => [kCc(r), r]));
-      for (const [k, r] of l) await guardar(k, { e: 'avisado' }, { cliente: r.cliente, vendedor: r.vendedor, nroped: r.nroped });
-      toast(l.length ? 'Marcados como avisados' : 'Ya estaban avisados'); render();
+      for (const [k, r] of l) await guardar(k, { e: 'enviado' }, { cliente: r.cliente, vendedor: r.vendedor, nroped: r.nroped });
+      toast(l.length ? 'Marcados como enviados' : 'Ya estaban enviados'); render();
     } catch (err) { b.disabled = false; toast('No se pudo guardar: ' + err.message); }
   }
 }
@@ -229,8 +228,8 @@ async function cambio(e){
   let info = {}; try { info = JSON.parse(box.dataset.info || '{}'); } catch (_) {}
   try {
     if (s) s.textContent = 'Guardando…';
-    await guardar(k, { [t.dataset.f]: t.value.trim() }, info);
-    if (t.dataset.f === 'e') render(); else if (s) s.textContent = 'Guardado ' + fhora(G[k].ts) + ' · ' + YO;
+    await guardar(k, { e: t.checked ? 'enviado' : '' }, info);
+    render();
   } catch (err) { if (s) s.textContent = 'No se pudo guardar: ' + err.message; }
 }
 async function cargar(callado){
