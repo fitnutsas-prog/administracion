@@ -9,10 +9,15 @@ const pesos = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const quitar = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
-let D = null, RAIZ = null, HERR = null, cargando = false, error = '';
+const CHESS = 'https://fitnut.chesserp.com/AR1175/web/api/chess/v1';
+const EXCLUIR = ['exhi', 'exhibidor', 'exhibidores', 'pop', 'caramelera', 'librito', 'botadero'];
+const IGNORAR = ['hileret', 'forte'];
+const SINON = { sob: 'sobres', sobre: 'sobres', cc: 'ml', gr: 'g', grs: 'g' };
+let D = null, RAIZ = null, HERR = null, cargando = false, error = '', fuente = 'script', aviso = '';
+const credGuardada = () => { try { return JSON.parse(localStorage.getItem('pr_chess') || 'null'); } catch (_) { return null; } };
 let filtro = 'faltas', q = '', clave = 'codigo', dir = 1;
 
-async function traer(forzar){
+async function traerScript(forzar){
   const u = new URL(HERR.url);
   u.searchParams.set('formato', 'json');
   if (forzar) u.searchParams.set('forzar', '1');
@@ -22,10 +27,107 @@ async function traer(forzar){
   if (d && d.error) throw new Error(d.error);
   return d;
 }
+
+// ───────── Chess directo (la app le pregunta a Chess con el usuario que cargás acá; no se sube a ningún lado) ─────────
+const norm_ = s => String(s == null ? '' : s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const codigo_ = v => { const s = String(v).trim().toUpperCase(); return /^\d+$/.test(s) ? (s.replace(/^0+/, '') || s) : s; };
+const num_ = v => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
+const red_ = n => Math.round(n * 100) / 100;
+const porCod_ = (a, b) => (/^\d+$/.test(a) ? Number(a) : 0) - (/^\d+$/.test(b) ? Number(b) : 0);
+const verdad_ = v => v === true || ['true', 'si', 's', '1'].indexOf(norm_(v)) >= 0;
+function firma_(desc){
+  const n = norm_(desc).replace(/(?<=\d)(?=[a-z])|(?<=[a-z])(?=\d)/g, ' ');
+  const toks = n.split(' ').filter(Boolean).map(t => SINON[t] || t);
+  return toks.filter(t => IGNORAR.indexOf(t) < 0 && !/^\d+$/.test(t)).sort().join(' ') + '|' + toks.filter(t => /^\d+$/.test(t)).join(' ');
+}
+function filas_(data){
+  if (data == null) return [];
+  if (Array.isArray(data)) return data;
+  if (typeof data !== 'object') return [];
+  if (data.error && (!Array.isArray(data.error) || data.error.length)) {
+    if (norm_(JSON.stringify(data.error)).indexOf('no se encontro informacion') >= 0) return [];
+    throw new Error('Error de la API de Chess: ' + JSON.stringify(data.error).slice(0, 200));
+  }
+  const ks = Object.keys(data);
+  for (const k of ks) { const v = data[k]; if (k !== 'error' && Array.isArray(v) && v.length) return v; }
+  for (const k of ks) { const v = data[k]; if (v && typeof v === 'object' && !Array.isArray(v)) { const sub = filas_(v); if (sub.length) return sub; } }
+  return [];
+}
+function calcular_(datos){
+  const arts = new Map(); let excluidos = 0;
+  datos.articulos.forEach(r => {
+    if (r.idArticulo == null) return;
+    const d = String(r.desArticulo || r.desCortaArticulo || '').trim();
+    if (norm_(d).split(' ').some(t => EXCLUIR.indexOf(t) >= 0)) { excluidos++; return; }
+    arts.set(codigo_(r.idArticulo), d);
+  });
+  const st = new Map();
+  datos.stock.forEach(r => { if (r.idArticulo == null) return; const c = codigo_(r.idArticulo); const s = st.get(c) || { b: 0, u: 0 }; s.b += num_(r.cantBultos); s.u += num_(r.cantUnidades); st.set(c, s); });
+  const ventas = datos.listas.map(l => { const m = new Map(); l.filas.forEach(r => {
+    if (verdad_(r.Anulado) || r.id_articulo == null) return;
+    const hasta = String(r.fecha_hora_vigente_hasta || '').slice(0, 10); if (hasta && hasta < datos.hoy) return;
+    const c = codigo_(r.id_articulo); m.set(c, Math.max(num_(r.Precio_Base), m.get(c) || 0)); }); return m; });
+  const compra = datos.compra || {}, hayCompra = Object.keys(compra).length > 0;
+  const pc = c => hayCompra && compra[c] > 0 ? compra[c] : null;
+  const filas = [];
+  Array.from(st.keys()).sort(porCod_).forEach(c => {
+    const s = st.get(c); if (!arts.has(c) || !(s.b > 0 || s.u > 0)) return;
+    const comp = pc(c), vs = ventas.map(m => m.get(c) || null);
+    const fc = hayCompra && !comp, fv = vs.some(p => !p);
+    filas.push({ codigo: c, producto: arts.get(c), bultos: red_(s.b), unidades: red_(s.u), compra: comp, venta_l1: vs[0] || null, venta_l2: vs.length > 1 ? vs[1] : null,
+      estado: fc && fv ? 'Falta compra y venta' : fc ? 'Falta compra' : fv ? 'Falta venta' : 'Completo' });
+  });
+  const porDesc = new Map();
+  arts.forEach((d, c) => { const k = firma_(d); if (!porDesc.has(k)) porDesc.set(k, []); porDesc.get(k).push(c); });
+  const repetidos = [];
+  porDesc.forEach(cods => {
+    if (cods.length < 2) return;
+    const grupo = cods.sort(porCod_).map(c => { const s = st.get(c) || { b: 0, u: 0 }; const vs = ventas.map(m => m.get(c) || null);
+      const f = { codigo: c, descripcion: arts.get(c), bultos: red_(s.b), unidades: red_(s.u), compra: pc(c), venta_l1: vs[0] || null, venta_l2: vs.length > 1 ? vs[1] : null };
+      f.con_datos = f.bultos > 0 || f.unidades > 0 || !!f.compra || vs.some(Boolean); return f; });
+    if (grupo.filter(g => g.con_datos).length >= 2) repetidos.push({ descripcion: arts.get(cods[0]), codigos: grupo });
+  });
+  return { fecha: datos.hoy, articulos_activos: arts.size, excluidos, hay_compra: hayCompra, filas, repetidos };
+}
+async function pedirChess(ruta, params){
+  const q = Object.keys(params || {}).filter(k => params[k] != null).map(k => encodeURIComponent(k) + '=' + encodeURIComponent(String(params[k]))).join('&');
+  const r = await fetch(CHESS + ruta + (q ? '?' + q : ''), { credentials: 'include', headers: { Accept: 'application/json' } });
+  if (r.status === 401 || r.status === 403) throw new Error('Chess no aceptó la sesión (' + r.status + ')');
+  if (!r.ok) throw new Error('Chess respondió ' + r.status + ' en ' + ruta);
+  const t = await r.text(); return t && t.trim() ? JSON.parse(t) : null;
+}
+async function traerChess(cred){
+  const l = await fetch(CHESS + '/auth/login', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ usuario: cred.u, password: cred.p }) });
+  const ses = l.ok ? await l.json() : null;
+  if (!ses || !ses.sessionId) throw new Error('Chess no devolvió sesión: revisá el usuario y la clave.');
+  const f = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10), p = f.split('-');
+  const d1 = await pedirChess('/articulos/', { anulado: false, nroLote: 1 });
+  const mt = /(\d+)\s*\/\s*(\d+)/.exec(d1 && d1.cantArticulos ? String(d1.cantArticulos) : '');
+  const total = mt ? Number(mt[2]) : 1;
+  let articulos = filas_(d1);
+  for (let n = 2; n <= total; n++) articulos = articulos.concat(filas_(await pedirChess('/articulos/', { anulado: false, nroLote: n })));
+  const stock = filas_(await pedirChess('/stock/', { idDeposito: 1, frescura: false, fechaStock: p[2] + '/' + p[1] + '/' + p[0] }));
+  const listas = [];
+  for (const n of [1, 2]) listas.push({ nombre: 'Lista ' + n, filas: filas_(await pedirChess('/listaPrecios/', { Lista: n })) });
+  if (!articulos.length) throw new Error('Chess no devolvió artículos activos.');
+  // los precios de compra no están en la API de Chess: salen de las plantillas, que lee el script
+  let compra = {}, cf = null;
+  try { const s = await traerScript(false); (s.filas || []).forEach(r => { if (r.compra) compra[r.codigo] = r.compra; });
+    (s.repetidos || []).forEach(g => g.codigos.forEach(x => { if (x.compra) compra[x.codigo] = x.compra; })); cf = s.compra_fecha; } catch (_) {}
+  const out = calcular_({ articulos, stock, listas, compra, hoy: f });
+  out.generado = new Date().toISOString(); out.compra_fecha = cf;
+  return out;
+}
 async function cargar(forzar){
   if (cargando) return;
   cargando = true; error = ''; render();
-  try { D = await traer(forzar); } catch (e) { error = e.message; }
+  const cred = credGuardada();
+  try {
+    if (cred) {
+      try { D = await traerChess(cred); fuente = 'chess'; aviso = ''; }
+      catch (e) { aviso = 'No pude consultar Chess directo (' + e.message + '). Se muestran los datos del script.'; D = await traerScript(forzar); fuente = 'script'; }
+    } else { D = await traerScript(forzar); fuente = 'script'; aviso = ''; }
+  } catch (e) { error = e.message; }
   cargando = false; render();
 }
 
@@ -59,7 +161,7 @@ function filasHTML(){
 }
 function render(){
   if (!RAIZ) return;
-  const foco = document.activeElement && document.activeElement.id === 'prBuscar';
+  const foco = document.activeElement && document.activeElement.id === 'prBuscar'; const abierto = !!(document.getElementById('prCon') || {}).open;
   if (!D) {
     RAIZ.innerHTML = error
       ? `<div class="tarjeta"><p class="error">No pude traer los datos: ${esc(error)}</p><button data-act="reint">Reintentar</button></div>`
@@ -80,6 +182,11 @@ function render(){
   <div class="pr-top"><div><b>${nf.format(faltas)}</b> de los <b>${nf.format(filas.length)}</b> artículos con stock tienen algún precio sin cargar.
     <div class="fuente">Stock y precios de venta consultados a Chess el ${esc(gen)}. Precios de compra de las plantillas del ${fAR(D.compra_fecha)}. Solo productos activos, sin exhibidores ni material POP.</div></div>
     <button data-act="act" ${cargando ? 'disabled' : ''}>${cargando ? 'Actualizando…' : 'Actualizar'}</button></div>
+  ${aviso ? `<div class="aviso">${esc(aviso)}</div>` : ''}
+  <details class="tarjeta" id="prCon"><summary><b>Datos directo de Chess</b> · ahora: ${fuente === 'chess' ? 'consultando Chess desde la app' : 'leyendo el script'}</summary>
+    <p class="fuente">Con tu usuario de la API de Chess la app consulta stock y listas de precios sin pasar por el script. El usuario y la clave quedan solo en este navegador, no se suben a ningún lado. Los precios de compra siguen saliendo de las plantillas.</p>
+    <div class="pr-bar"><input id="prU" placeholder="Usuario de Chess" autocomplete="off" value="${esc((credGuardada() || {}).u || '')}"><input id="prP" type="password" placeholder="Clave" autocomplete="off">
+      <button data-act="chess">Guardar y consultar</button>${credGuardada() ? '<button class="sec" data-act="olvidar">Olvidar</button>' : ''}</div></details>
   ${error ? `<div class="aviso">No pude actualizar: ${esc(error)}. Se muestran los últimos datos.</div>` : ''}
   <div class="kp">${kp('Con stock', filas.length)}${kp('Sin precio de compra', sinCompra, 'v')}${kp('Sin precio de venta', sinVenta, 'v')}${kp('Venta menor o igual a compra', nbaja, 'v')}${kp('Productos repetidos', grupos.length, 'v')}</div>
   <div class="tarjeta"><h3>Estado de los artículos con stock</h3>
@@ -96,12 +203,15 @@ function render(){
   <div class="tarjeta"><h3>Mismo producto con distinto código</h3>
     <p class="fuente">El mismo producto cargado con dos códigos, donde al menos dos tienen stock o precio. Debería quedar con stock y precios un solo código.</p>
     ${grupos.length ? `<div class="tabla-sc"><table><thead><tr><th>Descripción</th><th>Código</th><th class="n">Bultos</th><th class="n">Unidades</th><th class="n">Compra</th><th class="n">Lista 1 General</th><th class="n">Lista 2 Distri</th></tr></thead><tbody>${grupos.map(g => g.codigos.map((x, i) => `<tr${i === 0 ? ' class="sep"' : ''}><td>${esc(x.descripcion)}</td><td>${esc(x.codigo)}</td><td class="n">${nf.format(x.bultos)}</td><td class="n">${nf.format(x.unidades)}</td>${[x.compra, x.venta_l1, x.venta_l2].map(v => v == null ? '<td class="n fuente">Sin precio</td>' : `<td class="n">${pesos.format(v)}</td>`).join('')}</tr>`).join('')).join('')}</tbody></table></div>` : '<p class="fuente">No hay ningún producto repetido con stock o precios.</p>'}</div>`;
+  if (abierto) { const dd = document.getElementById('prCon'); if (dd) dd.open = true; }
   if (foco) { const i = document.getElementById('prBuscar'); if (i) { i.focus(); i.setSelectionRange(q.length, q.length); } }
 }
 function clic(e){
   const b = e.target.closest('[data-act],[data-filtro],[data-sort]'); if (!b) return;
   if (b.dataset.act === 'act') cargar(true);
   else if (b.dataset.act === 'reint') cargar(false);
+  else if (b.dataset.act === 'chess') { const u = document.getElementById('prU').value.trim(), p = document.getElementById('prP').value; if (!u || !p) return; try { localStorage.setItem('pr_chess', JSON.stringify({ u, p })); } catch (_) {} cargar(true); }
+  else if (b.dataset.act === 'olvidar') { try { localStorage.removeItem('pr_chess'); } catch (_) {} cargar(false); }
   else if (b.dataset.filtro) { filtro = b.dataset.filtro; render(); }
   else if (b.dataset.sort) { dir = clave === b.dataset.sort ? -dir : 1; clave = b.dataset.sort; render(); }
 }
@@ -122,6 +232,7 @@ const CSS = `
 #pr table{width:100%;border-collapse:collapse;font-size:13px}#pr th,#pr td{padding:6px 8px;border-bottom:1px solid #eef0f5;text-align:left;vertical-align:top}
 #pr th{position:sticky;top:0;background:#fff;font-size:11px;text-transform:uppercase;color:var(--suave);cursor:pointer;white-space:nowrap}
 #pr .n{text-align:right;white-space:nowrap}#pr .falta{color:var(--rojo);font-weight:600}#pr tr.sep td{border-top:2px solid var(--borde)}
+#pr details.tarjeta summary{cursor:pointer}#pr .pr-bar input{flex:1 1 160px;max-width:240px}#pr button.sec{background:#fff;color:var(--texto);border:1px solid var(--borde)}
 #pr .pill{border-radius:999px;padding:2px 8px;font-size:12px;font-weight:600;white-space:nowrap;background:var(--hl);color:var(--marca)}
 #pr .pill.mal{background:#fdecea;color:var(--rojo)}#pr .pill.med{background:#fff4e0;color:var(--naranja)}#pr .pill.ok{background:#e7f4ec;color:var(--acento)}
 `;

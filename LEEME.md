@@ -13,3 +13,5 @@ App propia del área administrativa, separada de la App Vendedores. GitHub Pages
 
 ## Control de precios y stock
 `precios-app.js` muestra la salida `?formato=json` del script "Control de precios y stock" (que sigue consultando Chess) dentro de la app, sin iframe: faltantes de precio, venta menor o igual a compra y productos repetidos. No guarda nada en la base. "Actualizar" pide `forzar=1`.
+
+Precios y stock, modo directo: si en la pantalla se cargan usuario y clave de la API de Chess (quedan solo en el navegador, localStorage `pr_chess`), la app consulta Chess (articulos, stock, listaPrecios) sin pasar por el script. Los precios de compra salen de las plantillas, que lee el script. Si Chess falla, vuelve al script.
