@@ -43,21 +43,23 @@ async function getDatos(){
   let hist = [];
   try { hist = chk(await sb.from('ped_control').select('fecha,r,ts').order('fecha', { ascending: false }).limit(60)); }
   catch (e) { sinBase = true; console.warn('ped_control', e); }
-  let d = null;
-  try { d = await traerScript(); } catch (e) { aviso = 'No pude traer el último control del script (' + (e.message || e) + ').'; }
-  if (d && !sinBase) {
-    const r = resumen(d), ult = hist.find(h => h.fecha === d.fecha);
-    if (!ult || !ult.r || ult.r.sig !== r.sig) {
+  // Lo último que dejó la tarea programada directo en la base (ped_subir) y, de respaldo, lo que tiene el script viejo
+  let d = null, dbRow = null;
+  if (!sinBase && hist.length) { try { dbRow = chk(await sb.from('ped_control').select('fecha,d,r').eq('fecha', hist[0].fecha).maybeSingle()); } catch (e) { console.warn('ultimo control', e); } }
+  let sd = null;
+  try { sd = await traerScript(); } catch (e) { if (!dbRow) aviso = 'No pude traer el último control del script (' + (e.message || e) + ').'; }
+  const sigS = sd ? resumen(sd).sig : null;
+  const scriptMasNuevo = sd && (!dbRow || sd.fecha > dbRow.fecha || (sd.fecha === dbRow.fecha && !(dbRow.r && dbRow.r.fuente === 'tarea') && (!dbRow.r || dbRow.r.sig !== sigS)));
+  if (scriptMasNuevo) {
+    d = sd;
+    if (!sinBase) {
+      const r = resumen(d);
       try {
         chk(await sb.from('ped_control').upsert({ fecha: d.fecha, d, r, ts: new Date().toISOString() }));
         hist = [{ fecha: d.fecha, r, ts: new Date().toISOString() }].concat(hist.filter(h => h.fecha !== d.fecha)).sort((a, b) => a.fecha < b.fecha ? 1 : -1);
       } catch (e) { console.warn('guardar control', e); }
     }
-  }
-  if (!d && !sinBase && hist.length) {
-    const fila = chk(await sb.from('ped_control').select('d').eq('fecha', hist[0].fecha).maybeSingle());
-    if (fila) { d = fila.d; aviso += ' Muestro el último guardado en la app.'; }
-  }
+  } else if (dbRow) d = dbRow.d;
   if (!d) throw new Error(aviso || 'Todavía no hay datos');
   let gest = {};
   if (!sinBase) { try { chk(await sb.from('ped_gest').select('*')).forEach(g => gest[g.k] = g); } catch (e) { sinBase = true; } }
