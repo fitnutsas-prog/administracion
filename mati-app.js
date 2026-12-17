@@ -35,7 +35,7 @@ async function todo(tabla){
 function cargarScript(src){ return new Promise((ok, mal) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => mal(new Error('No pude cargar ' + src)); document.head.appendChild(s); }); }
 async function conCOB(){
   if (!window.XLSX) await cargarScript('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');
-  if (!window.COB) await cargarScript('cob-datos.js?v=29');
+  if (!window.COB) await cargarScript('cob-datos.js?v=30');
   return window.COB;
 }
 const coord = r => { const lat = parseFloat(r && r.lat), lon = parseFloat(r && r.lon); return isFinite(lat) && isFinite(lon) && lat && lon ? { lat, lon } : null; };
@@ -109,6 +109,15 @@ async function getDatos(){
   R.forEach(r => { const t = [tx(r.dijo), tx(r.resumen)].filter(Boolean).join(' - '); if (r.clienteId && t) (dijo[r.clienteId] = dijo[r.clienteId] || []).push({ f: tx(r.ts).slice(0, 10), t: t.slice(0, 300) }); });
   Object.values(dijo).forEach(l => l.sort((a, b) => a.f < b.f ? 1 : -1));
 
+  // comentario viejo de Mati (del link del script): puede estar guardado con la clave del cliente,
+  // la de su conjunto, la original de la asignación o el código suelto del cliente (lista de incobrables)
+  const miembros = {}; Object.keys(conjDe).forEach(cod => (miembros['CJ-' + conjDe[cod]] = miembros['CJ-' + conjDe[cod]] || []).push('CL-' + cod));
+  const comDe = (...ks) => {
+    const cand = []; ks.filter(Boolean).forEach(k => { cand.push(k); const cod = String(k).replace(/^C[LJ]-/, ''); if (/^CL-/.test(k) && conjDe[cod]) cand.push('CJ-' + conjDe[cod]); cand.push(...(miembros[k] || [])); });
+    const l = cand.map(k => MG[k]).filter(c => c && c.com).sort((a, b) => String(b.cts || '').localeCompare(String(a.cts || '')));
+    return l[0] ? { com: l[0].com, cts: l[0].cts || '' } : { com: '', cts: '' };
+  };
+
   // incobrables: decisión guardada en mati_gest o en Cobranzas
   const esIncob = k => (MG[k] && MG[k].dec === 'incob') || (G[k] && G[k].incob === 'si');
 
@@ -157,12 +166,12 @@ async function getDatos(){
     const r = cu[x.k];
     if (!x.vend || /^supervisor$/i.test(x.vend)) x.vend = (r && vNom(r)) || x.vend || '';
     x.m = Object.assign({}, M[x.k] || (x.orig && M[x.orig]) || {});
-    const c = MG[x.k] || (x.orig && MG[x.orig]) || null; x.comViejo = c && c.com || ''; x.comTs = c && c.cts || '';
+    const c = comDe(x.k, x.orig, x.cod && 'CL-' + x.cod); x.comViejo = c.com; x.comTs = c.cts;
     x.dijo = (dijo[x.k] || []).concat(x.orig ? dijo[x.orig] || [] : []).slice(0, 4);
     x.seguir = MG[x.k] && MG[x.k].dec === 'mati' ? MG[x.k].dts : '';
     x.ev = evalComp(x);
   });
-  incob.forEach(x => { x.dijo = (dijo[x.k] || []).slice(0, 4); });
+  incob.forEach(x => { x.dijo = (dijo[x.k] || []).slice(0, 4); const c = comDe(x.k, x.cod && 'CL-' + x.cod); x.comViejo = c.com; x.comTs = c.cts; });
 
   // ---- Ruta Sierras Chicas (los de Mati y los que tienen vencido) ----
   const marc = {}; listaF.forEach(x => marc[x.k] = x);
@@ -350,7 +359,8 @@ function filaInc(x, i, conf){
     : `<button class="mini" data-dec="incob" data-k="${esc(x.k)}">Confirmado incobrable</button><button class="sec mini" data-dec="mati" data-k="${esc(x.k)}">Seguir con Mati</button>`;
   return `<div class="mt-row" data-r="${conf ? 'cerro' : ''}"><div class="rk">${i + 1}</div>
     <div class="cli"><div class="nm">${esc(x.n)}</div><div class="chips"><span>Cód. ${esc(x.cod)}</span><span>${esc(x.vend || '—')}</span><span>${x.dd} días</span>${x.origen === 'cob' ? '<span class="chip">Propuesto en Cobranzas</span>' : ''}${x.sin ? '<span class="chip ok">Sin deuda</span>' : ''}</div>
-      <div class="ln"><b>Por qué:</b> ${x.por.map(esc).join(' · ')}</div><div class="ln"><b>Vendedor:</b> ${dijoTxt(x) || '<span class="fuente">no dejó comentarios</span>'}</div></div>
+      <div class="ln"><b>Por qué:</b> ${x.por.map(esc).join(' · ')}</div><div class="ln"><b>Vendedor:</b> ${dijoTxt(x) || '<span class="fuente">no dejó comentarios</span>'}</div>
+      ${x.comViejo ? `<div class="ln"><b>Mati antes${x.comTs ? ' (' + fdia(x.comTs) + ')' : ''}:</b> ${esc(x.comViejo)}</div>` : ''}</div>
     <div class="num ${x.sv > 0 ? 'v' : ''}"><span class="lbl">Vencido</span>${pesos(x.sv)}</div><div class="num"><span class="lbl">Total</span>${pesos(x.st)}</div>
     <div class="gest"><div class="full mt-gr">${botones}</div></div></div>`;
 }
