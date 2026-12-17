@@ -128,13 +128,43 @@ const INICIO = [
     { id: 'calendario', icono: '📅', nombre: 'Calendario de Juan', desc: 'Rutina diaria, tareas de cada día y cierre de mes.' }] }
 ];
 // Tres indicadores generales, uno por bloque. Cada uno carga por su cuenta: si falla, no molesta a los demás.
+// Días en la calle = deuda vencida de cuentas corrientes / venta promedio diaria.
+// Venta del mes = empresa 1 (blanco) en NETO sin IVA + empresa 2 (DEMO) CON IVA. Promedio por día hábil (lunes a viernes, feriados incluidos) contando hoy.
+const diasHabilesMes = (hoy) => { let n = 0; for (let d = 1; d <= hoy.getDate(); d++) { const w = new Date(hoy.getFullYear(), hoy.getMonth(), d).getDay(); if (w >= 1 && w <= 5) n++; } return n; };
+async function diasEnLaCalle(lugar, tarj, M) {
+  const poner = n => lugar.replaceWith(n);
+  try {
+    const hoy = new Date(), mes = iso(hoy).slice(0, 7);
+    const [cf, h] = await Promise.all([sb.from('cob_config').select('valor').eq('clave', 'VENTAS_MES').maybeSingle(), sb.from('cob_hist').select('fecha,x').order('fecha', { ascending: false }).limit(60)]);
+    let v = null; try { v = JSON.parse((cf.data && cf.data.valor) || 'null'); } catch (_) {}
+    const f = (h.data || [])[0] && h.data[0].fecha, ven = (h.data || []).filter(r => r.fecha === f).reduce((a, r) => a + (+(r.x && r.x.vencido) || 0), 0);
+    const cargar = () => {
+      const a = prompt('Ventas del mes en la empresa 1 (blanco), NETAS sin IVA. Solo números:', v && v.mes === mes ? v.e1 : ''); if (a === null) return;
+      const b = prompt('Ventas del mes en la empresa 2 (DEMO), CON IVA incluido. Solo números:', v && v.mes === mes ? v.e2 : ''); if (b === null) return;
+      const n = x => Number(String(x).replace(/\./g, '').replace(',', '.').replace(/[^0-9.\-]/g, ''));
+      if (!isFinite(n(a)) || !isFinite(n(b))) return alert('Escribí solo números.');
+      sb.from('cob_config').upsert({ clave: 'VENTAS_MES', valor: JSON.stringify({ mes, e1: n(a), e2: n(b), al: iso(hoy), por: perfil?.nombre || '' }) }).then(r => { if (r.error) alert('No se pudo guardar: ' + r.error.message); else mostrar('inicio'); });
+    };
+    let t;
+    if (!v || v.mes !== mes) {
+      t = tarj('🚚', 'Días en la calle', '—', 'Falta cargar las ventas facturadas del mes' + (esJefa() ? ' (tocá acá)' : ''), '', 'inicio');
+      t.onclick = esJefa() ? cargar : null;
+    } else {
+      const dh = diasHabilesMes(hoy), venta = (+v.e1 || 0) + (+v.e2 || 0), prom = venta / Math.max(dh, 1);
+      if (!prom || !ven) t = tarj('🚚', 'Días en la calle', '—', 'Faltan datos de ventas o de deuda vencida', '', 'inicio');
+      else { const dias = ven / prom; t = tarj('🚚', 'Días en la calle', dias.toLocaleString('es-AR', { maximumFractionDigits: 1 }), `vencido ${M(ven)} ÷ venta diaria ${M(prom)} (${dh} días hábiles) · ventas cargadas al ${String(v.al).split('-').reverse().join('/')}${esJefa() ? ' · tocá para actualizar' : ''}`, dias > 30 ? 'mal' : 'bien', 'inicio'); }
+      t.onclick = esJefa() ? cargar : null;
+    }
+    poner(t);
+  } catch (_) { poner(tarj('🚚', 'Días en la calle', '—', 'No pude calcularlo', '', 'inicio')); }
+}
 async function indicadoresInicio(box) {
   const tarj = (icono, titulo, valor, sub, tono, id) => el('button', { class: 'ini-kpi ' + (tono || ''), onclick: () => mostrar(id) },
     el('span', { class: 'ik-t' }, icono + ' ' + titulo), el('b', { class: 'ik-v' }, valor), el('small', {}, sub));
   const M = n => '$ ' + (Math.abs(n) / 1e6).toLocaleString('es-AR', { maximumFractionDigits: 1 }) + ' M';
   const ph = () => { const e = el('div', { class: 'ini-kpi vacio' }, el('small', {}, 'Cargando…')); box.append(e); return e; };
   const puesto = (e, nuevo) => e.replaceWith(nuevo);
-  const a = ph(), b = ph(), c = ph();
+  const a = ph(), b = ph();
   (async () => {
     try {
       // Cuentas corrientes: % que subieron o bajaron en 24 horas, del mediodía de ayer al mediodía de hoy (hora de Argentina)
@@ -157,6 +187,7 @@ async function indicadoresInicio(box) {
       puesto(a, tarj('💰', 'Cuentas corrientes', pct == null ? M(vFin) : (pct > 0 ? '▲ ' : pct < 0 ? '▼ ' : '') + Math.abs(pct).toLocaleString('es-AR', { maximumFractionDigits: 1 }) + '%', tx + ' · deuda ' + M(vFin) + ' · meta ' + M(meta), pct == null ? '' : pct > 0.05 ? 'mal' : 'bien', 'cobranzas'));
     } catch (_) { puesto(a, tarj('💰', 'Cuentas corrientes', '—', 'Todavía no hay datos de deuda', '', 'cobranzas')); }
   })();
+  const dias = el('div', { class: 'ini-kpi vacio' }, el('small', {}, 'Cargando…')); box.insertBefore(dias, b); diasEnLaCalle(dias, tarj, M);
   (async () => {
     try {
       const u = await sb.from('ped_control').select('fecha,d').order('fecha', { ascending: false }).limit(1);
@@ -166,18 +197,6 @@ async function indicadoresInicio(box) {
       const n = (dd.arca || []).filter(r => !G['arca-' + r.nroped]).length + (dd.ctacte || []).filter(r => !G['cc-' + r.nroped]).length;
       puesto(b, tarj('📦', 'Controles', String(n), n ? (n === 1 ? 'pedido trabado sin resolver' : 'pedidos trabados sin resolver') + ' (control del ' + String(u.data[0].fecha).split('-').reverse().join('/') + ')' : 'no hay pedidos trabados', n ? 'mal' : 'bien', 'pedidos'));
     } catch (_) { puesto(b, tarj('📦', 'Controles', '—', 'Todavía no hay control de pedidos', '', 'pedidos')); }
-  })();
-  (async () => {
-    try {
-      const hoy = new Date(), f = iso(hoy);
-      const [t, ti] = await Promise.all([sb.from('cal_tareas').select('*').eq('activa', true), sb.from('cal_tildes').select('*').eq('fecha', f)]);
-      if (t.error) throw 0;
-      const ap = (t.data || []).filter(x => aplicaDia(x, hoy)), ok = new Set((ti.data || []).filter(x => x.hecha).map(x => x.tarea_id));
-      const n = ap.filter(x => ok.has(x.id)).length, dow = hoy.getDay();
-      if (!ap.length) return puesto(c, tarj('📅', 'Día a día', dow === 0 || dow === 6 ? 'Descanso' : '—', dow === 0 || dow === 6 ? 'hoy no hay tareas' : 'no hay tareas para hoy', '', 'calendario'));
-      const p = Math.round(100 * n / ap.length);
-      puesto(c, tarj('📅', 'Día a día', p + '%', `${n} de ${ap.length} tareas de hoy hechas`, p === 100 ? 'bien' : '', 'calendario'));
-    } catch (_) { puesto(c, tarj('📅', 'Día a día', '—', 'No pude leer las tareas', '', 'calendario')); }
   })();
 }
 function verInicio(c) {
