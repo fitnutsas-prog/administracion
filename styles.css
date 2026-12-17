@@ -96,3 +96,11 @@ details.tarjeta summary{cursor:pointer;font-weight:600}
 .ini-ic{font-size:30px;width:52px;height:52px;display:grid;place-items:center;border-radius:14px;background:color-mix(in srgb,var(--gc) 12%,#fff);flex:none}
 .ini-tx{display:grid;gap:3px;flex:1;min-width:0}.ini-tx b{font-size:16px}.ini-tx small{color:var(--suave);font-size:13px;line-height:1.35}
 .ini-go{color:var(--gc);font-size:22px;font-weight:700}
+
+.ini-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:-6px 0 18px}
+.ini-kpi{display:flex;flex-direction:column;gap:4px;align-items:flex-start;text-align:left;background:#fff;color:var(--texto);border:1px solid var(--borde);border-radius:14px;padding:14px 16px;font-weight:400;box-shadow:0 1px 3px rgba(15,27,51,.06)}
+.ini-kpi .ik-t{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--suave)}
+.ini-kpi .ik-v{font-size:30px;line-height:1.1}
+.ini-kpi small{color:var(--suave);font-size:13px;line-height:1.35}
+.ini-kpi.bien .ik-v{color:var(--acento)}.ini-kpi.mal .ik-v{color:var(--rojo)}
+.ini-kpi.vacio{justify-content:center;min-height:90px}

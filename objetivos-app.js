@@ -50,9 +50,16 @@ async function objetivoDeuda(mes, ref){
 }
 
 window.cartelObjetivos = async function(box, mes, ref){
-  const [r, auto] = await Promise.all([sb.from('cal_objetivos').select('*').eq('mes', mes).eq('activo', true).order('id'), objetivoDeuda(mes, ref).catch(() => null)]);
+  const [r, auto0, off] = await Promise.all([sb.from('cal_objetivos').select('*').eq('mes', mes).eq('activo', true).order('id'), objetivoDeuda(mes, ref).catch(() => null), sb.from('cal_aviso').select('texto').eq('k', 'obj-deuda-off')]);
   const sinTabla = !!r.error;
-  const lista = r.data || [];
+  const norm = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  // si un objetivo se cargó dos veces (mismo título), se muestra una sola vez
+  const vistos = new Set(), todos = r.data || [], lista = todos.filter(o => { const k = norm(o.titulo); if (vistos.has(k)) return false; vistos.add(k); return true; });
+  // el objetivo automático de deuda no se repite si ya hay uno cargado a mano sobre lo mismo, y se puede quitar
+  const autoOculto = !!(off.data && off.data[0] && off.data[0].texto === mes) || lista.some(o => /deuda|cuentas? corrientes?/.test(norm(o.titulo)));
+  const auto = auto0 && !autoOculto ? auto0 : null;
+  if (auto && esJefa()) auto.append(el('div', { class: 'obj-acc' }, el('button', { class: 'sec mini', onclick: async e => { if (!confirm('¿Sacar este objetivo del mes? Se puede cargar uno propio con "+ Objetivo".')) return; e.target.disabled = true;
+    const x = await sb.from('cal_aviso').upsert({ k: 'obj-deuda-off', texto: mes, por: '', ts: new Date().toISOString() }); if (x.error) { e.target.disabled = false; return alert('No se pudo quitar: ' + x.error.message); } refresco(); } }, 'Quitar')));
   const refresco = () => { box.replaceChildren(); window.cartelObjetivos(box, mes, ref); };
   const guardar = async (o, cambios) => {
     const x = await sb.from('cal_objetivos').update(cambios).eq('id', o.id);
@@ -96,7 +103,9 @@ window.cartelObjetivos = async function(box, mes, ref){
       hist.slice().reverse().slice(0, 15).map(h => el('div', { class: 'obj-hl' }, `${fAR(h.f)} · ` + (h.d != null ? `${h.d > 0 ? '+' : ''}${nf.format(h.d)} (de ${nf.format(h.de)} a ${nf.format(h.a)})` : '') + (h.nota ? ` ${h.nota}` : '') + (h.por ? ` · ${h.por}` : '')))));
     if (esJefa()) card.append(el('div', { class: 'obj-acc' },
       el('button', { class: 'sec mini', onclick: () => formulario(o) }, 'Editar objetivo'),
-      el('button', { class: 'sec mini', onclick: async () => { if (confirm('¿Quitar este objetivo? El historial queda guardado.') && await guardar(o, { activo: false })) refresco(); } }, 'Quitar')));
+      el('button', { class: 'sec mini', onclick: async e => { if (!confirm('¿Quitar este objetivo? El historial queda guardado.')) return; e.target.disabled = true;
+        const x = await sb.from('cal_objetivos').update({ activo: false }).eq('mes', mes).in('id', todos.filter(q => norm(q.titulo) === norm(o.titulo)).map(q => q.id));
+        if (x.error) { e.target.disabled = false; return alert('No se pudo quitar: ' + x.error.message); } refresco(); } }, 'Quitar')));
     return card;
   };
   function formulario(o){
@@ -112,21 +121,22 @@ window.cartelObjetivos = async function(box, mes, ref){
     const mostrar = () => { numBox.style.display = tipo.value === 'numero' ? '' : 'none'; pasBox.style.display = tipo.value === 'pasos' ? '' : 'none'; };
     tipo.onchange = mostrar; mostrar();
     const f = el('div', { class: 'obj obj-form' }, tit, tipo, numBox, pasBox, el('div', { class: 'form-linea' },
-      el('button', { onclick: async () => {
+      el('button', { onclick: async e => {
         const titulo = tit.value.trim(); if (!titulo) return;
+        if (e.target.disabled) return; e.target.disabled = true; const rehab = () => { e.target.disabled = false; };
         let fila;
         if (tipo.value === 'numero') {
-          const m = Number(meta.value); if (!m) return alert('Poné la meta.');
+          const m = Number(meta.value); if (!m) { rehab(); return alert('Poné la meta.'); }
           const act = Number(actual.value) || 0;
           fila = { titulo, tipo: 'numero', meta: m, unidad: unidad.value.trim(), actual: act };
           if (nuevo && act) fila.hist = [{ f: hoyIso(), d: act, de: 0, a: act, nota: 'Punto de partida', por: quien() }];
         } else {
-          const ts = pasosT.value.split('\n').map(x => x.trim()).filter(Boolean); if (!ts.length) return alert('Escribí al menos un paso.');
+          const ts = pasosT.value.split('\n').map(x => x.trim()).filter(Boolean); if (!ts.length) { rehab(); return alert('Escribí al menos un paso.'); }
           const prev = (o && o.pasos) || [];
           fila = { titulo, tipo: 'pasos', pasos: ts.map(t => Object.assign({ t, hecho: false }, prev.find(p => p.t === t) || {})) };
         }
         const x = nuevo ? await sb.from('cal_objetivos').insert(Object.assign({ mes, activo: true }, fila)) : await sb.from('cal_objetivos').update(Object.assign(fila, { ts: new Date().toISOString() })).eq('id', o.id);
-        if (x.error) return alert('No se pudo guardar: ' + x.error.message);
+        if (x.error) { rehab(); return alert('No se pudo guardar: ' + x.error.message); }
         refresco();
       } }, 'Guardar'), el('button', { class: 'sec', onclick: refresco }, 'Cancelar')));
     box.replaceChildren(f);
