@@ -389,7 +389,7 @@ window.cobArrancar = async function(){
     QUIEN = p.nombre || p.usuario || session.user.email || '';
     if (p.rol === 'jefa') { try { await autoImportar(); } catch (e) { console.warn('auto', e); } }
     window.BOOT = await getData();
-    const sc = document.createElement('script'); sc.src = 'cob-app.js?v=51'; document.body.appendChild(sc);
+    const sc = document.createElement('script'); sc.src = 'cob-app.js?v=52'; document.body.appendChild(sc);
   } catch (e) { s.textContent = 'Error: ' + (e.message || e); s.classList.add('err'); }
 };
 })();
