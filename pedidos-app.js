@@ -8,8 +8,8 @@ const EST_PED = [['', 'Pendiente'], ['avisado', 'Avisé al vendedor'], ['corregi
 const EST_TIPO = [['', 'Pendiente'], ['cambiado', 'Cambiado en Chess'], ['ok', 'Está bien así']];
 const EST_DEMO = [['', 'Pendiente'], ['pasado', 'Pasado a DEMO'], ['nofact', 'No se factura']];
 const ABIERTO = e => !e || e === 'avisado';
-let D = null, H = [], G = {}, RAIZ = null, HERR = null, tab = 'arca', vend = 'Todos', ver = 'pend', cargando = false, YO = '', aviso = '', sinBase = false;
-try { const t = localStorage.getItem('ped_tab'); if (t) tab = t; } catch (_) {}
+let D = null, H = [], G = {}, RAIZ = null, HERR = null, tab = 'ped', vend = 'Todos', ver = 'pend', cargando = false, YO = '', aviso = '', sinBase = false;
+try { const t = localStorage.getItem('ped_tab2'); if (['ped', 'cc', 'msg', 'hist'].includes(t)) tab = t; } catch (_) {}
 
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const pesos = n => '$ ' + Math.round(Number(n) || 0).toLocaleString('es-AR');
@@ -132,13 +132,16 @@ function arcaHTML(){
       ${gestHTML(kArca(r), EST_PED, { cliente: r.cliente, vendedor: r.vendedor, nroped: r.nroped, motivo: r.motivo })}</div>`).join('') + '</div>' : vacio(ver === 'pend' ? 'No quedan pedidos con problemas de ARCA' + (vend !== 'Todos' ? ' de ' + esc(vend) : '') + '.' : 'Nada para mostrar.'))
     + `<p class="fuente">Informe de ARCA: ${i.error_real || 0} clientes con error real (${i.no_padron || 0} fuera del padrón, ${i.otra_categoria || 0} con otra categoría). Se ignoran ${i.ignorados || 0} que solo coinciden con otra cuenta.</p>`;
 }
+const conPed = r => (r.pedidos || []).length > 0;
 function tipoHTML(){
-  const l = filtrarVer(D.cambiarTipo || [], kTipo);
-  return (l.length ? '<div class="pd-tab">' + l.map(r => `<div class="pd-row ${ABIERTO((G[kTipo(r)] || {}).e) ? '' : 'hecho'}">
-      <div><div class="nm">${esc(r.cliente)}</div><div class="chips"><span>CUIT ${esc(r.cuit)}</span><span>Hoy: <b>${esc(r.tipoiva)}</b></span><span class="chip ok">Sugerido: ${esc(r.sugerido || '?')}</span>${(r.pedidos || []).length ? '<span class="chip mal">Pedido ' + esc(r.pedidos.join(', ')) + '</span>' : '<span>Sin pedido</span>'}</div>
+  const todos = D.cambiarTipo || [], l = filtrarVer(todos.filter(conPed), kTipo), sin = todos.filter(r => !conPed(r));
+  const fila = r => `<div class="pd-row ${ABIERTO((G[kTipo(r)] || {}).e) ? '' : 'hecho'}">
+      <div><div class="nm">${esc(r.cliente)}</div><div class="chips"><span>CUIT ${esc(r.cuit)}</span><span>Hoy: <b>${esc(r.tipoiva)}</b></span><span class="chip ok">Sugerido: ${esc(r.sugerido || '?')}</span>${conPed(r) ? '<span class="chip mal">Pedido ' + esc(r.pedidos.join(', ')) + '</span>' : '<span>Sin pedido</span>'}</div>
       ${r.sugerencia ? `<div class="ln fuente">${esc(r.sugerencia)}</div>` : ''}</div>
-      ${gestHTML(kTipo(r), EST_TIPO, { cliente: r.cliente, cuit: r.cuit, sugerido: r.sugerido })}</div>`).join('') + '</div>' : vacio('Ningún cliente para cambiar de tipo.'))
-    + '<p class="fuente">ARCA tiene a estos clientes inscriptos con otra categoría, pero el informe no dice cuál. El tipo sugerido es una estimación a confirmar. Hay que cambiarlo en Chess, tengan o no pedido.</p>';
+      ${gestHTML(kTipo(r), EST_TIPO, { cliente: r.cliente, cuit: r.cuit, sugerido: r.sugerido })}</div>`;
+  return (l.length ? '<div class="pd-tab">' + l.map(fila).join('') + '</div>' : vacio('Ningún cliente con pedido para cambiar de tipo.'))
+    + (sin.length ? `<details class="tarjeta"><summary>Para cambiar de tipo pero sin pedido hoy (${sin.length})</summary><div class="pd-tab" style="margin-top:8px">${sin.map(fila).join('')}</div></details>` : '')
+    + '<p class="fuente">ARCA tiene a estos clientes inscriptos con otra categoría, pero el informe no dice cuál. El tipo sugerido es una estimación a confirmar. Hay que cambiarlo en Chess.</p>';
 }
 function ccHTML(){
   const l = filtrarVer((D.ctacte || []).filter(pasa), kCc).sort((a, b) => b.vencidas - a.vencidas || b.deuda - a.deuda);
@@ -148,10 +151,10 @@ function ccHTML(){
     + '<p class="fuente">Una factura cuenta como vencida si tiene saldo y vence antes de la fecha del control. No cuentan notas de crédito ni cuentas internas.</p>';
 }
 function deudHTML(){
-  const l = (D.deudores || []).filter(pasa).sort((a, b) => ((b.pedidos || []).length > 0) - ((a.pedidos || []).length > 0) || b.vencidas - a.vencidas || b.deuda - a.deuda);
-  return l.length ? `<div class="tarjeta"><table><thead><tr><th>Vendedor</th><th>Cliente</th><th class="n">Vencidas</th><th class="n">Deuda vencida</th><th>Más antigua</th><th>Pedidos cargados</th></tr></thead><tbody>
-    ${l.map(r => { const p = r.pedidos || []; return `<tr class="${p.length ? 'hot' : ''}"><td>${esc(r.vendedor)}</td><td>${esc(r.cliente)}</td><td class="n">${esc(r.vencidas)}</td><td class="n">${pesos(r.deuda)}</td><td>${fAR(r.antigua)}</td><td>${p.length ? 'Pedido ' + esc(p.join(', ')) : '<span class="fuente">Sin pedido</span>'}</td></tr>`; }).join('')}</tbody></table>
-    <p class="fuente">La misma lista de la alarma de cuentas corrientes. Los clientes de un conjunto figuran como Conjunto. En rojo, los que tienen pedido cargado sin facturar.</p></div>` : vacio('Sin clientes con más de 2 vencidas.');
+  const l = (D.deudores || []).filter(pasa).filter(r => !conPed(r)).sort((a, b) => b.vencidas - a.vencidas || b.deuda - a.deuda);
+  return l.length ? `<details class="tarjeta"><summary>Con más de 2 vencidas pero sin pedido hoy (${l.length})</summary><table style="margin-top:8px"><thead><tr><th>Vendedor</th><th>Cliente</th><th class="n">Vencidas</th><th class="n">Deuda vencida</th><th>Más antigua</th></tr></thead><tbody>
+    ${l.map(r => `<tr><td>${esc(r.vendedor)}</td><td>${esc(r.cliente)}</td><td class="n">${esc(r.vencidas)}</td><td class="n">${pesos(r.deuda)}</td><td>${fAR(r.antigua)}</td></tr>`).join('')}</tbody></table>
+    <p class="fuente">Todavía no cargaron pedido. Si cargan uno, pasan a la lista de arriba. Los clientes de un conjunto figuran como Conjunto.</p></details>` : '';
 }
 function demoHTML(){
   const dm = (D.demo && D.demo.clientes) || [], l = ver === 'todos' ? dm : dm.filter(r => (r.en01 || []).length && ABIERTO((G[kDemo(r)] || {}).e) === (ver === 'pend'));
@@ -177,31 +180,41 @@ function histHTML(){
     <p class="fuente">Se guarda un control cada vez que la tarea programada deja uno nuevo y alguien abre esta pantalla.</p></div>` : vacio(sinBase ? 'Cuando se creen las tablas en la base, acá van a quedar todos los controles.' : 'Todavía no hay controles guardados.')}
     <h2>Gestiones por mes</h2>${meses.length ? `<div class="tarjeta"><table><thead><tr><th>Mes</th><th>Qué se hizo</th></tr></thead><tbody>${meses.map(m => `<tr><td>${m.slice(5)}/${m.slice(0, 4)}</td><td>${Object.keys(hechos[m]).map(e => esc(nom[e] || e) + ': ' + hechos[m][e]).join(' · ')}</td></tr>`).join('')}</tbody></table></div>` : vacio('Todavía no hay gestiones cargadas.')}`;
 }
+const sec = (t, sub) => `<h2>${t}${sub ? ' <span class="fuente" style="font-weight:400">' + sub + '</span>' : ''}</h2>`;
 function render(){
   if (!RAIZ || !D) return;
   const d = D, vs = ['Todos'].concat(vendedores());
   if (!vs.includes(vend)) vend = 'Todos';
-  const nArca = (d.arca || []).filter(r => pasa(r) && ABIERTO((G[kArca(r)] || {}).e)).length;
-  const nTipo = (d.cambiarTipo || []).filter(r => ABIERTO((G[kTipo(r)] || {}).e)).length;
-  const nCc = (d.ctacte || []).filter(r => pasa(r) && ABIERTO((G[kCc(r)] || {}).e)).length;
-  const nDemo = ((d.demo && d.demo.clientes) || []).filter(r => (r.en01 || []).length && ABIERTO((G[kDemo(r)] || {}).e)).length;
+  const abArca = (d.arca || []).filter(r => pasa(r) && ABIERTO((G[kArca(r)] || {}).e));
+  const abTipo = (d.cambiarTipo || []).filter(r => conPed(r) && ABIERTO((G[kTipo(r)] || {}).e));
+  const abDemo = ((d.demo && d.demo.clientes) || []).filter(r => (r.en01 || []).length && ABIERTO((G[kDemo(r)] || {}).e));
+  const abCc = (d.ctacte || []).filter(r => pasa(r) && ABIERTO((G[kCc(r)] || {}).e));
+  const nPed = abArca.length + abTipo.length + abDemo.length;
+  const deudaCc = abCc.reduce((t, r) => t + (Number(r.deuda) || 0), 0);
   const nMsg = vendedores().filter(v => (vend === 'Todos' || v === vend) && pendVend(v).length).length;
-  const tabs = [['arca', 'ARCA', nArca], ['tipo', 'Cambiar tipo', nTipo], ['cc', 'Más de 2 vencidas', nCc], ['deud', 'Todos los deudores', (d.deudores || []).filter(pasa).length], ['demo', 'DEMO', nDemo], ['msg', 'Mensajes', nMsg], ['hist', 'Historial', '']];
-  const conVer = ['arca', 'tipo', 'cc', 'demo'].includes(tab), conVend = !['tipo', 'demo', 'hist'].includes(tab);
-  let h = `<div class="pd-top"><span class="fuente">Control del <b>${fAR(d.fecha)}</b>${d.padron ? ' · ' + esc(d.padron) : ''}${d.proxima ? ' · Próxima corrida: ' + esc(d.proxima) : ''}</span><button class="sec mini" data-reload="1">Actualizar</button></div>
+  const tabs = [['ped', 'PEDIDOS', nPed], ['cc', 'CTAS CTES', abCc.length], ['msg', 'Mensajes', nMsg], ['hist', 'Historial', '']];
+  const conVer = tab === 'ped' || tab === 'cc', conVend = tab !== 'hist';
+  let h = `<div class="pd-top"><span class="fuente">Control del <b>${fAR(d.fecha)}</b>${d.padron ? ' · ' + esc(d.padron) : ''}${d.proxima ? ' · Próxima corrida: ' + esc(d.proxima) : ''} · ${d.pedidos || 0} pedidos sin facturar revisados (${d.clientes || 0} clientes)</span><button class="sec mini" data-reload="1">Actualizar</button></div>
     ${aviso ? `<div class="aviso">${esc(aviso)}</div>` : ''}
-    <div class="kp"><div>Con problema en ARCA<b class="${nArca ? 'v' : ''}">${nArca}</b>pedidos pendientes</div><div>Cambiar tipo de contribuyente<b class="${nTipo ? 'n' : ''}">${nTipo}</b>clientes</div><div>Más de 2 vencidas<b class="${nCc ? 'n' : ''}">${nCc}</b>pedidos pendientes</div><div>Pedidos revisados<b>${d.pedidos || 0}</b>${d.clientes || 0} clientes</div></div>
+    <div class="kp"><div>PEDIDOS · mal en ARCA<b class="${abArca.length ? 'v' : ''}">${abArca.length}</b>sin resolver</div><div>PEDIDOS · cambiar tipo<b class="${abTipo.length ? 'n' : ''}">${abTipo.length}</b>clientes con pedido</div><div>PEDIDOS · pasar a DEMO<b class="${abDemo.length ? 'n' : ''}">${abDemo.length}</b>clientes</div><div>CTAS CTES · más de 2 vencidas<b class="${abCc.length ? 'v' : ''}">${abCc.length}</b>pedidos trabados · ${pesos(deudaCc)}</div></div>
     <div class="pd-tabs">${tabs.map(([k, n, c]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}">${n}${c !== '' ? '<small>' + c + '</small>' : ''}</button>`).join('')}</div>`;
   if (conVend || conVer) h += `<div class="pd-bar">${conVend ? vs.map(v => { const p = v === 'Todos' ? null : (d.vendedores || []).find(x => x.n === v); return `<button class="chipb ${v === vend ? 'on' : ''}" data-vend="${esc(v)}">${esc(v)}${p ? ' (' + p.p + ')' : ''}</button>`; }).join('') : ''}
     ${conVer ? `<span class="pd-seg">${[['pend', 'Pendientes'], ['hechos', 'Resueltos'], ['todos', 'Todos']].map(([k, t]) => `<button data-ver="${k}" class="${ver === k ? 'on' : ''}">${t}</button>`).join('')}</span>` : ''}</div>`;
-  h += tab === 'arca' ? arcaHTML() : tab === 'tipo' ? tipoHTML() : tab === 'cc' ? ccHTML() : tab === 'deud' ? deudHTML() : tab === 'demo' ? demoHTML() : tab === 'msg' ? msgHTML() : histHTML();
+  if (tab === 'ped') h += `<p class="fuente" style="margin-top:0">Pedidos cargados que no se pueden facturar porque el cliente tiene un problema de datos (ARCA, tipo de contribuyente, empresa).</p>`
+    + sec('ARCA: pedidos con el cliente mal inscripto', abArca.length + ' sin resolver') + arcaHTML()
+    + sec('Cambiar el tipo de contribuyente en Chess', 'solo clientes con pedido') + tipoHTML()
+    + sec('Pedidos para pasar a DEMO', abDemo.length + ' sin resolver') + demoHTML();
+  else if (tab === 'cc') h += `<p class="fuente" style="margin-top:0">Pedidos cargados de clientes con más de 2 facturas vencidas: hay que avisar que paguen antes de facturar.</p>`
+    + sec('Pedidos trabados por deuda', abCc.length + ' sin resolver · ' + pesos(deudaCc)) + ccHTML() + deudHTML();
+  else if (tab === 'msg') h += msgHTML();
+  else h += histHTML();
   RAIZ.innerHTML = h;
 }
 function toast(m){ let t = document.getElementById('pdToast'); if (!t) { t = document.createElement('div'); t.id = 'pdToast'; t.className = 'pd-toast'; document.body.appendChild(t); } t.textContent = m; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, 2200); }
 async function clic(e){
   const b = e.target.closest('[data-tab],[data-reload],[data-vend],[data-ver],[data-copiar],[data-avisar]'); if (!b) return;
   if (b.dataset.reload) return cargar();
-  if (b.dataset.tab) { tab = b.dataset.tab; try { localStorage.setItem('ped_tab', tab); } catch (_) {} return render(); }
+  if (b.dataset.tab) { tab = b.dataset.tab; try { localStorage.setItem('ped_tab2', tab); } catch (_) {} return render(); }
   if (b.dataset.vend) { vend = b.dataset.vend; return render(); }
   if (b.dataset.ver) { ver = b.dataset.ver; return render(); }
   if (b.dataset.copiar) { try { await navigator.clipboard.writeText(textoVend(b.dataset.copiar)); toast('Copiado'); } catch (_) { toast('No pude copiar'); } return; }

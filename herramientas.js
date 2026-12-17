@@ -156,7 +156,7 @@ function verScript(c, h, abajo) {
 
 // Cobranzas por Vendedor hecho dentro de la app: guarda en la base de la app, no en el script.
 function verCobranzasApp(c, h) {
-  const src = 'cobranzas.html?v=31';
+  const src = 'cobranzas.html?v=32';
   c.append(el('div', { class: 'script-barra' },
     el('span', { class: 'fuente' }, 'Esta versión guarda en la base de la app. El script viejo sigue andando aparte.'),
     el('a', { href: src, target: '_blank', rel: 'noopener' }, el('button', { class: 'sec' }, 'Abrir en otra pestaña')),
