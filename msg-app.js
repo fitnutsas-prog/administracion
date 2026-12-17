@@ -138,7 +138,7 @@ function cargarScript(src){ return new Promise((ok, mal) => { const s = document
 async function autoImportar(){
   try {
     if (!window.XLSX) await cargarScript('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');
-    if (!window.COB) await cargarScript('cob-datos.js?v=53');
+    if (!window.COB) await cargarScript('cob-datos.js?v=54');
     await window.COB.autoImportar();
   } catch (e) { console.warn('auto', e); }
 }
@@ -204,6 +204,13 @@ async function getDatos(){
     asig[k] = Object.assign({}, base, { resp: x.resp, tambien, app: true });
   });
   const porK = {}; clientes.forEach(c => porK[c.k] = c);
+  // Los que el vendedor pasó con "Hablar Vico" / "Hablar Gon" en Cobranzas entran solos, con el motivo que se anotó
+  gest.filter(x => x.g && (x.g.estado === 'vico' || x.g.estado === 'gon') && porK[x.id] && !EXTRA[x.id]).forEach(x => {
+    const c = porK[x.id], quien = x.g.estado === 'vico' ? 'Victoria' : 'Gonzalo', nota = 'Lo pasó ' + c.vend + (x.g.nota ? ': ' + x.g.nota : '');
+    const a = asig[x.id];
+    if (a) { if (a.resp !== quien && (a.tambien || []).indexOf(quien) < 0) a.tambien = (a.tambien || []).concat(quien); a.app = true; if (!a.nota) a.nota = nota; return; }
+    asig[x.id] = { resp: quien, nota, nom: c.nom, vend: c.vend, tambien: [], sigueVend: true, accion: '', manual: null, tel: x.id.indexOf('CL-') === 0 ? (telCL[x.id.slice(3)] || '') : '', app: true, auto: true };
+  });
   VICO = gest.filter(x => x.g && x.g.estado === 'vico' && porK[x.id]).map(x => ({ k: x.id, c: porK[x.id], g: x.g, ts: x.ts }))
     .sort((a, b) => b.c.venc - a.c.venc);
   return {

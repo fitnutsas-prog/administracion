@@ -306,6 +306,7 @@ view.addEventListener('click', async e=>{
 });
 async function copy(t){ try { await navigator.clipboard.writeText(t); return true; } catch(err){ return false; } }
 view.addEventListener('input', e=>{ if (e.target.id==='vText') V.text = e.target.value; });
+const PIDE_MOTIVO = ['ir_mati','es_mati','vico','gon'];
 view.addEventListener('change', e=>{
   const t = e.target;
   if (t.dataset && t.dataset.mr){ const id=t.dataset.mr, f=t.dataset.f; M[id]=Object.assign({}, M[id]||{}); M[id][f]=t.value.trim(); saveMati(id); renderTabs(); render(); return; }
@@ -317,6 +318,12 @@ view.addEventListener('change', e=>{
 
   const m = /^([efn])-(.+)$/.exec(t.id||''); if(!m) return;
   const id = m[2]; const cur = Object.assign({estado:'',fecha:'',nota:'',incob:''}, G[id]||{});
+  if (m[1]==='e' && PIDE_MOTIVO.includes(t.value) && !cur.nota){
+    const quien = {ir_mati:'a Mati para que lo visite', es_mati:'a Mati (es cliente de él)', vico:'a Vico (te lo pasa para que le escribas vos)', gon:'a Gon'}[t.value];
+    const mot = prompt('¿Por qué pasás este cliente '+quien+' y cómo está la situación? (queda guardado y se ve en la reunión / en los mensajes)');
+    if (!mot || !mot.trim()){ toast('No se pasó: falta el motivo.'); render(); return; }
+    cur.nota = mot.trim();
+  }
   if (m[1]==='e') cur.estado = t.value; if (m[1]==='f') cur.fecha = t.value; if (m[1]==='n') cur.nota = t.value.trim();
   G[id] = cur; save(id, cur); renderTabs(); render();
 });
