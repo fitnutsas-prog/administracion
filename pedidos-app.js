@@ -136,14 +136,13 @@ function arcaHTML(){
 }
 const conPed = r => (r.pedidos || []).length > 0;
 function tipoHTML(){
-  const todos = D.cambiarTipo || [], l = filtrarVer(todos.filter(conPed), kTipo), sin = todos.filter(r => !conPed(r));
+  const l = filtrarVer((D.cambiarTipo || []).filter(conPed), kTipo);
   const fila = r => `<div class="pd-row ${ABIERTO((G[kTipo(r)] || {}).e) ? '' : 'hecho'}">
       <div><div class="nm">${esc(r.cliente)}</div><div class="chips"><span>CUIT ${esc(r.cuit)}</span><span>Hoy: <b>${esc(r.tipoiva)}</b></span><span class="chip ok">Sugerido: ${esc(r.sugerido || '?')}</span>${conPed(r) ? '<span class="chip mal">Pedido ' + esc(r.pedidos.join(', ')) + '</span>' : '<span>Sin pedido</span>'}</div>
       ${r.sugerencia ? `<div class="ln fuente">${esc(r.sugerencia)}</div>` : ''}</div>
       ${gestHTML(kTipo(r), EST_TIPO, { cliente: r.cliente, cuit: r.cuit, sugerido: r.sugerido })}</div>`;
   return (l.length ? '<div class="pd-tab">' + l.map(fila).join('') + '</div>' : vacio('Ningún cliente con pedido para cambiar de tipo.'))
-    + (sin.length ? `<details class="tarjeta"><summary>Para cambiar de tipo pero sin pedido hoy (${sin.length})</summary><div class="pd-tab" style="margin-top:8px">${sin.map(fila).join('')}</div></details>` : '')
-    + '<p class="fuente">ARCA tiene a estos clientes inscriptos con otra categoría, pero el informe no dice cuál. El tipo sugerido es una estimación a confirmar. Hay que cambiarlo en Chess.</p>';
+    + '<p class="fuente">ARCA tiene a estos clientes inscriptos con otra categoría, pero el informe no dice cuál. El tipo sugerido es una estimación a confirmar. Hay que cambiarlo en Chess. Solo se muestran los clientes con pedido cargado.</p>';
 }
 function ccHTML(){
   const l = filtrarVer((D.ctacte || []).filter(pasa), kCc).sort((a, b) => b.vencidas - a.vencidas || b.deuda - a.deuda);
@@ -151,12 +150,6 @@ function ccHTML(){
       <div><div class="nm">${esc(r.cliente)}</div><div class="chips"><span class="chip">Pedido ${esc(r.nroped)}</span><span>${esc(r.vendedor)}</span><span class="chip med">${esc(r.vencidas)} vencidas</span><span>Deuda vencida <b>${pesos(r.deuda)}</b></span><span>Más antigua ${fAR(r.antigua)}</span></div></div>
       ${gestHTML(kCc(r), EST_PED, { cliente: r.cliente, vendedor: r.vendedor, nroped: r.nroped, deuda: r.deuda })}</div>`).join('') + '</div>' : vacio(ver === 'pend' ? 'No quedan pedidos de clientes con más de 2 vencidas' + (vend !== 'Todos' ? ' de ' + esc(vend) : '') + '.' : 'Nada para mostrar.'))
     + '<p class="fuente">Una factura cuenta como vencida si tiene saldo y vence antes de la fecha del control. No cuentan notas de crédito ni cuentas internas.</p>';
-}
-function deudHTML(){
-  const l = (D.deudores || []).filter(pasa).filter(r => !conPed(r)).sort((a, b) => b.vencidas - a.vencidas || b.deuda - a.deuda);
-  return l.length ? `<details class="tarjeta"><summary>Con más de 2 vencidas pero sin pedido hoy (${l.length})</summary><table style="margin-top:8px"><thead><tr><th>Vendedor</th><th>Cliente</th><th class="n">Vencidas</th><th class="n">Deuda vencida</th><th>Más antigua</th></tr></thead><tbody>
-    ${l.map(r => `<tr><td>${esc(r.vendedor)}</td><td>${esc(r.cliente)}</td><td class="n">${esc(r.vencidas)}</td><td class="n">${pesos(r.deuda)}</td><td>${fAR(r.antigua)}</td></tr>`).join('')}</tbody></table>
-    <p class="fuente">Todavía no cargaron pedido. Si cargan uno, pasan a la lista de arriba. Los clientes de un conjunto figuran como Conjunto.</p></details>` : '';
 }
 function demoHTML(){
   const dm = (D.demo && D.demo.clientes) || [], l = ver === 'todos' ? dm : dm.filter(r => (r.en01 || []).length && ABIERTO((G[kDemo(r)] || {}).e) === (ver === 'pend'));
@@ -207,7 +200,7 @@ function render(){
     + sec('Cambiar el tipo de contribuyente en Chess', 'solo clientes con pedido') + tipoHTML()
     + sec('Pedidos para pasar a DEMO', abDemo.length + ' sin resolver') + demoHTML();
   else if (tab === 'cc') h += `<p class="fuente" style="margin-top:0">Pedidos cargados de clientes con más de 2 facturas vencidas: hay que avisar que paguen antes de facturar.</p>`
-    + sec('Pedidos trabados por deuda', abCc.length + ' sin resolver · ' + pesos(deudaCc)) + ccHTML() + deudHTML();
+    + sec('Pedidos trabados por deuda', abCc.length + ' sin resolver · ' + pesos(deudaCc)) + ccHTML();
   else if (tab === 'msg') h += msgHTML();
   else h += histHTML();
   RAIZ.innerHTML = h;
