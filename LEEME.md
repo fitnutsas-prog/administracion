@@ -5,3 +5,7 @@ App propia del área administrativa, separada de la App Vendedores. GitHub Pages
 - Jefa (usuario administracion): ve todo, edita Mensajes de Cobranza y Reunión con Matías, y autoriza cuentas nuevas en Usuarios.
 - Pasante (usuario pasanteadm): Calendario, Mensajes (copiar y marcar enviado) y Control de pedidos.
 - Cualquiera puede pedir acceso desde la pantalla de ingreso; no ve nada hasta que la jefa le asigna un rol.
+
+## Control de pedidos
+- `pedidos-app.js`: módulo de la app. Los datos los sigue armando la tarea programada y los deja en el Apps Script "Control de Pedidos FitNut" (que no se toca). La app los trae con `?formato=json`, guarda cada control en `ped_control` y lo que se hace con cada pedido en `ped_gest`.
+- Tablas: `sql/pedidos.sql` (se corre una vez en el editor SQL de Supabase).
