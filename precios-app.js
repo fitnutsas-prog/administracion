@@ -159,12 +159,18 @@ function filasHTML(){
   <div class="tabla-sc"><table><thead><tr>${cab.map(([k, t, n]) => `<th data-sort="${k}" class="${n ? 'n' : ''}">${t}${clave === k ? (dir === 1 ? ' ↑' : ' ↓') : ''}</th>`).join('')}</tr></thead>
   <tbody>${vis.map(r => `<tr><td>${esc(r.codigo)}</td><td>${esc(r.producto)}</td><td class="n">${nf.format(r.bultos)}</td><td class="n">${nf.format(r.unidades)}</td>${precio(r.compra)}${precio(r.venta_l1)}${precio(r.venta_l2)}<td>${pill(r.estado)}</td></tr>`).join('')}</tbody></table></div>`;
 }
+function conexionHTML(){
+  return `<details class="tarjeta" id="prCon"><summary><b>Datos directo de Chess</b> · ahora: ${fuente === 'chess' ? 'consultando Chess desde la app' : 'leyendo el script'}</summary>
+    <p class="fuente">Con tu usuario de la API de Chess la app consulta stock y listas de precios sin pasar por el script. El usuario y la clave quedan solo en este navegador, no se suben a ningún lado. Los precios de compra siguen saliendo de las plantillas.</p>
+    <div class="pr-bar"><input id="prU" placeholder="Usuario de Chess" autocomplete="off" value="${esc((credGuardada() || {}).u || '')}"><input id="prP" type="password" placeholder="Clave" autocomplete="off">
+      <button data-act="chess">Guardar y consultar</button>${credGuardada() ? '<button class="sec" data-act="olvidar">Olvidar</button>' : ''}</div></details>`;
+}
 function render(){
   if (!RAIZ) return;
   const foco = document.activeElement && document.activeElement.id === 'prBuscar'; const abierto = !!(document.getElementById('prCon') || {}).open;
   if (!D) {
     RAIZ.innerHTML = error
-      ? `<div class="tarjeta"><p class="error">No pude traer los datos: ${esc(error)}</p><button data-act="reint">Reintentar</button></div>`
+      ? `<div class="tarjeta"><p class="error">No pude traer los datos: ${esc(error)}</p><p class="fuente">${/Failed to fetch/.test(error) ? 'Al navegador le falló la conexión con el script de Google (puede ser una demora o un bloqueo). Probá "Reintentar" o consultá Chess directo con tu usuario.' : ''}</p><button data-act="reint">Reintentar</button></div>${conexionHTML()}`
       : '<p class="fuente">Consultando Chess… puede tardar unos segundos.</p>';
     return;
   }
@@ -183,10 +189,7 @@ function render(){
     <div class="fuente">Stock y precios de venta consultados a Chess el ${esc(gen)}. Precios de compra de las plantillas del ${fAR(D.compra_fecha)}. Solo productos activos, sin exhibidores ni material POP.</div></div>
     <button data-act="act" ${cargando ? 'disabled' : ''}>${cargando ? 'Actualizando…' : 'Actualizar'}</button></div>
   ${aviso ? `<div class="aviso">${esc(aviso)}</div>` : ''}
-  <details class="tarjeta" id="prCon"><summary><b>Datos directo de Chess</b> · ahora: ${fuente === 'chess' ? 'consultando Chess desde la app' : 'leyendo el script'}</summary>
-    <p class="fuente">Con tu usuario de la API de Chess la app consulta stock y listas de precios sin pasar por el script. El usuario y la clave quedan solo en este navegador, no se suben a ningún lado. Los precios de compra siguen saliendo de las plantillas.</p>
-    <div class="pr-bar"><input id="prU" placeholder="Usuario de Chess" autocomplete="off" value="${esc((credGuardada() || {}).u || '')}"><input id="prP" type="password" placeholder="Clave" autocomplete="off">
-      <button data-act="chess">Guardar y consultar</button>${credGuardada() ? '<button class="sec" data-act="olvidar">Olvidar</button>' : ''}</div></details>
+  ${conexionHTML()}
   ${error ? `<div class="aviso">No pude actualizar: ${esc(error)}. Se muestran los últimos datos.</div>` : ''}
   <div class="kp">${kp('Con stock', filas.length)}${kp('Sin precio de compra', sinCompra, 'v')}${kp('Sin precio de venta', sinVenta, 'v')}${kp('Venta menor o igual a compra', nbaja, 'v')}${kp('Productos repetidos', grupos.length, 'v')}</div>
   <div class="tarjeta"><h3>Estado de los artículos con stock</h3>
