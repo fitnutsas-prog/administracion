@@ -245,34 +245,35 @@ async function verCalendario(c, h) {
 
   const mover = n => { diaCal.setDate(diaCal.getDate() + n); mostrar('calendario'); };
 
-  // Cartel: novedades y objetivo del mes (lo edita la jefa; todos lo ven)
-  const nov = (AV['novedades'] || {}).texto || '', obj = (AV['objetivo-' + mesK] || {}).texto || '';
+  // Cartel: novedades y objetivos del mes con su avance (lo edita la jefa; todos lo ven)
+  const nov = (AV['novedades'] || {}).texto || '';
   const mesNombre = diaCal.toLocaleDateString('es-AR', { month: 'long', year: 'numeric' });
   const cartel = el('div', { class: 'tarjeta cartel' });
-  let ocultarCartel = false;
+  const objBox = el('div', { class: 'obj-box' });
   const dibujarCartel = (editar) => {
     if (editar) {
-      const iobj = el('textarea', { rows: 2, placeholder: 'Objetivo del mes' }, obj), inov = el('textarea', { rows: 3, placeholder: 'Novedades' }, nov);
-      cartel.replaceChildren(el('p', { class: 'marca' }, 'OBJETIVO DE ' + mesNombre.toUpperCase()), iobj, el('p', { class: 'marca' }, 'NOVEDADES'), inov,
+      const inov = el('textarea', { rows: 3, placeholder: 'Novedades para el equipo' }, nov);
+      cartel.replaceChildren(el('p', { class: 'marca' }, '📣 NOVEDADES'), inov,
         el('div', { class: 'form-linea' }, el('button', { onclick: async () => {
-          const por = perfil?.nombre || '', ts = new Date().toISOString();
-          const r = await sb.from('cal_aviso').upsert([{ k: 'objetivo-' + mesK, texto: iobj.value.trim(), por, ts }, { k: 'novedades', texto: inov.value.trim(), por, ts }]);
+          const r = await sb.from('cal_aviso').upsert([{ k: 'novedades', texto: inov.value.trim(), por: perfil?.nombre || '', ts: new Date().toISOString() }]);
           if (r.error) return alert('No se pudo guardar: ' + r.error.message);
           mostrar('calendario');
         } }, 'Guardar'), el('button', { class: 'sec', onclick: () => dibujarCartel(false) }, 'Cancelar')));
       return;
     }
-    if (sinAviso) { ocultarCartel = !esJefa(); cartel.replaceChildren(el('p', { class: 'fuente' }, 'Para activar el cartel de novedades y objetivo del mes falta crear una tabla (archivo sql/calendario.sql).')); return; }
-    if (!nov && !obj && !esJefa()) { ocultarCartel = true; return; }
     cartel.replaceChildren(...[
-      el('div', { class: 'dias' }, el('p', { class: 'marca', style: 'margin:0;flex:1' }, 'CARTEL'),
-        esJefa() ? el('button', { class: 'sec mini', onclick: () => dibujarCartel(true) }, nov || obj ? 'Editar' : 'Agregar') : null),
-      obj ? el('div', {}, el('p', { class: 'marca' }, 'OBJETIVO DE ' + mesNombre.toUpperCase()), el('p', { class: 'cartel-txt' }, obj)) : null,
-      nov ? el('div', {}, el('p', { class: 'marca' }, 'NOVEDADES'), el('p', { class: 'cartel-txt' }, nov)) : null,
-      !nov && !obj ? el('p', { class: 'fuente' }, 'Todavía no hay novedades ni objetivo del mes. Tocá "Agregar".') : null].filter(Boolean));
+      el('div', { class: 'dias' }, el('p', { class: 'marca', style: 'margin:0;flex:1' }, '📣 NOVEDADES'),
+        esJefa() && !sinAviso ? el('button', { class: 'sec mini', onclick: () => dibujarCartel(true) }, nov ? 'Editar' : 'Agregar') : null),
+      sinAviso ? (esJefa() ? el('p', { class: 'fuente' }, 'Para activar las novedades falta crear una tabla (archivo sql/calendario.sql).') : null) :
+        nov ? el('p', { class: 'cartel-txt' }, nov) : (esJefa() ? el('p', { class: 'fuente' }, 'Sin novedades. Tocá "Agregar".') : null),
+      objBox].filter(Boolean));
   };
   dibujarCartel(false);
-  if (!ocultarCartel) c.append(cartel);
+  c.append(cartel);
+  if (typeof cartelObjetivos === 'function') {
+    await cartelObjetivos(objBox, mesK, diaCal);
+    if (!esJefa() && !nov && !objBox.children.length) cartel.remove();
+  }
 
   c.append(el('div', { class: 'tarjeta' },
     el('div', { class: 'dias' },
