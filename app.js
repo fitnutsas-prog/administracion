@@ -89,15 +89,16 @@ async function iniciar() {
 // ───────── menú ─────────
 // Cada herramienta de Apps Script se muestra tal cual (con sus colores y sus botones), dentro de la app.
 const MODULOS = { calendario: verCalendario, mensajes: verMensajesApp, mati: verMatiApp, pedidos: verPedidosApp, cobranzas: verCobranzasApp, precios: verPreciosApp };
-function armarMenu() {
-  const items = [{ id: 'inicio', nombre: 'Inicio' }, ...herramientas];
-  if (esJefa()) items.push({ id: 'usuarios', nombre: 'Usuarios' });
-  $('menu').replaceChildren(...items.map(i =>
-    el('button', { 'data-id': i.id, onclick: () => mostrar(i.id) }, i.nombre)));
+function armarMenu() { /* sin barra de arriba: se navega desde el Inicio */ }
+function pintarMenu(id) {
+  const nav = $('menu');
+  if (id === 'inicio') nav.replaceChildren(...(esJefa() ? [el('button', { class: 'sec', onclick: () => mostrar('usuarios') }, '👥 Usuarios')] : []));
+  else nav.replaceChildren(el('button', { class: 'sec', onclick: () => mostrar('inicio') }, '← Volver al inicio'));
+  nav.classList.toggle('oculto', !nav.children.length);
 }
 function mostrar(id) {
   vista = id;
-  document.querySelectorAll('#menu button').forEach(b => b.classList.toggle('activo', b.dataset.id === id));
+  pintarMenu(id);
   const h = herramientas.find(x => x.id === id);
   $('titulo').textContent = h ? h.nombre : ({ clave: 'Cambiar contraseña', usuarios: 'Usuarios y autorizaciones' }[id] || 'Inicio');
   const c = $('contenido'); c.replaceChildren();
