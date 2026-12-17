@@ -64,3 +64,13 @@ details.tarjeta summary{cursor:pointer;font-weight:600}
 #app.ancho main{max-width:none}
 
 .app-marco{border:0;border-radius:0;background:transparent;height:900px;min-height:0;overflow:hidden}
+
+.cartel{border-left:4px solid var(--marca);background:#f7f9ff}.cartel-txt{margin:0 0 8px;white-space:pre-wrap;font-size:15px;line-height:1.45}.cartel textarea{width:100%}
+.sobra{margin:8px 0 0;padding-left:20px;line-height:1.7}
+.cal-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.cal-dow{font:600 11px/1 ui-monospace,monospace;letter-spacing:.08em;color:var(--suave);text-transform:uppercase;padding:2px 4px}
+.cal-cel{border:1px solid var(--borde);border-radius:8px;padding:6px;min-height:84px;background:#fff;cursor:pointer;display:flex;flex-direction:column;gap:3px;min-width:0}
+.cal-cel:hover{border-color:var(--marca)}.cal-cel.fuera{opacity:.4;border-style:dashed}.cal-cel.hoy{box-shadow:inset 0 0 0 1px var(--acento);border-color:var(--acento)}.cal-cel.sel{background:var(--hl)}
+.cal-cel.cierre{background:#fbefe6;border-color:var(--naranja)}.cal-n{display:flex;justify-content:space-between;font-size:12px;font-weight:600}.cal-n b{color:var(--naranja);font-size:11px}
+.cal-t{font-size:11px;line-height:1.25;background:var(--hl);color:var(--marca);border-radius:5px;padding:2px 5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:700px){.cal-grid{grid-template-columns:1fr}.cal-dow{display:none}.cal-cel{min-height:0}}

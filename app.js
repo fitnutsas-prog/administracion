@@ -133,25 +133,96 @@ function verExterna(c, h) {
 
 // ───────── Calendario de Juan ─────────
 let diaCal = new Date();
-async function verCalendario(c, h) {
-  const fecha = iso(diaCal);
-  const [t, ti] = await Promise.all([
-    sb.from('cal_tareas').select('*').eq('activa', true).order('orden'),
-    sb.from('cal_tildes').select('*').eq('fecha', fecha)
-  ]);
-  const dow = diaCal.getDay();
-  const habil = dow >= 1 && dow <= 5;
-  const tareas = (t.data || []).filter(x =>
-    x.repeticion === 'unica' ? x.fecha === fecha :
+// Lo que traía el script viejo "Calendario Juan": rutina, tareas fijas de cada día de la semana y cierre de mes.
+// La primera vez que la jefa abre el calendario se cargan las que falten; después se editan desde acá.
+const MARCA_SCRIPT = 'Anular los que ya salieron y Remitar chat día anterior';
+const SEMILLAS = [
+  { tipo: 'rutina', rep: 'diaria', orden: 1, t: MARCA_SCRIPT },
+  { tipo: 'rutina', rep: 'diaria', orden: 2, t: 'Imputar todos los pagos' },
+  { tipo: 'rutina', rep: 'diaria', orden: 3, t: 'Enviar mensaje a vendedores y revisar que los montos se hayan actualizado con lo que realmente deben' },
+  { tipo: 'rutina', rep: 'diaria', orden: 4, t: 'Habilitar clientes' },
+  { tipo: 'rutina', rep: 'diaria', orden: 5, t: 'Hacer liquidaciones' },
+  { tipo: 'rutina', rep: 'diaria', orden: 6, t: 'Remitar pedidos' },
+  { tipo: 'rutina', rep: 'diaria', orden: 7, t: 'Arqueo' },
+  ...[[1, 'Enviar mensaje de cuenta corriente de administración'], [1, 'Llamar a Villar y a Lucas Palma'], [1, 'Cargar remitos de proveedores en el sistema'],
+    [2, 'Cargar remitos de proveedores en el sistema'], [3, 'Cargar las facturas'], [3, 'Hacer los sobres'],
+    [4, 'Enviar mensaje de cuenta corriente de administración'], [4, 'Llamar a Villar y a Lucas Palma'], [4, 'Hacer lo de ARCA'],
+    [5, 'Reunión con Vico']].map(([d, t], i) => ({ tipo: 'dia', rep: 'semanal', dia: d, orden: 20 + i, t })),
+  { tipo: 'cierre', rep: 'ultimo_habil', orden: 40, t: 'Crear Excel de rendición' },
+  { tipo: 'cierre', rep: 'ultimo_habil', orden: 41, t: 'Hacer caja de rendiciones del mes' }
+];
+const SI_SOBRA = ['Cambio de razón social', 'Geolocalizar clientes', 'Poner comentarios a los clientes', 'Actualizar catálogo', 'Preguntar por una tarea nueva'];
+const aplicaDia = (x, d) => {
+  const dow = d.getDay(), habil = dow >= 1 && dow <= 5;
+  return x.repeticion === 'unica' ? x.fecha === iso(d) :
     !habil ? false :
     x.repeticion === 'diaria' ? true :
     x.repeticion === 'semanal' ? x.dia_semana === dow :
-    x.repeticion === 'mensual' ? x.dia_mes === diaCal.getDate() :
-    x.repeticion === 'ultimo_habil' ? ultimoHabil(diaCal) : false);
+    x.repeticion === 'mensual' ? x.dia_mes === d.getDate() :
+    x.repeticion === 'ultimo_habil' ? ultimoHabil(d) : false;
+};
+const nrmT = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+async function sembrarCalendario(filas) {
+  if (!esJefa()) return false;
+  if ((filas || []).some(x => nrmT(x.titulo) === nrmT(MARCA_SCRIPT))) return false;
+  const nuevas = [];
+  for (const sm of SEMILLAS) {
+    const ya = (filas || []).find(x => nrmT(x.titulo) === nrmT(sm.t) && x.repeticion === sm.rep && (sm.rep !== 'semanal' || x.dia_semana === sm.dia));
+    if (ya) { if (sm.tipo === 'rutina' && ya.orden !== sm.orden) await sb.from('cal_tareas').update({ orden: sm.orden }).eq('id', ya.id); continue; }
+    nuevas.push({ titulo: sm.t, tipo: sm.tipo, repeticion: sm.rep, dia_semana: sm.rep === 'semanal' ? sm.dia : null, activa: true, orden: sm.orden });
+  }
+  if (nuevas.length) { const r = await sb.from('cal_tareas').insert(nuevas); if (r.error) { console.warn('calendario', r.error); return false; } }
+  return true;
+}
+async function verCalendario(c, h) {
+  const fecha = iso(diaCal);
+  let [t, ti] = await Promise.all([
+    sb.from('cal_tareas').select('*').eq('activa', true).order('orden'),
+    sb.from('cal_tildes').select('*').eq('fecha', fecha)
+  ]);
+  if (await sembrarCalendario(t.data)) t = await sb.from('cal_tareas').select('*').eq('activa', true).order('orden');
+  const mesK = fecha.slice(0, 7);
+  const av = await sb.from('cal_aviso').select('*');
+  const sinAviso = !!av.error;
+  const AV = {}; (av.data || []).forEach(x => AV[x.k] = x);
+  const dow = diaCal.getDay();
+  const habil = dow >= 1 && dow <= 5;
+  const todas = t.data || [];
+  const tareas = todas.filter(x => aplicaDia(x, diaCal));
   const hechas = new Set((ti.data || []).filter(x => x.hecha).map(x => x.tarea_id));
   const pct = tareas.length ? Math.round(100 * tareas.filter(x => hechas.has(x.id)).length / tareas.length) : 0;
 
   const mover = n => { diaCal.setDate(diaCal.getDate() + n); mostrar('calendario'); };
+
+  // Cartel: novedades y objetivo del mes (lo edita la jefa; todos lo ven)
+  const nov = (AV['novedades'] || {}).texto || '', obj = (AV['objetivo-' + mesK] || {}).texto || '';
+  const mesNombre = diaCal.toLocaleDateString('es-AR', { month: 'long', year: 'numeric' });
+  const cartel = el('div', { class: 'tarjeta cartel' });
+  let ocultarCartel = false;
+  const dibujarCartel = (editar) => {
+    if (editar) {
+      const iobj = el('textarea', { rows: 2, placeholder: 'Objetivo del mes' }, obj), inov = el('textarea', { rows: 3, placeholder: 'Novedades' }, nov);
+      cartel.replaceChildren(el('p', { class: 'marca' }, 'OBJETIVO DE ' + mesNombre.toUpperCase()), iobj, el('p', { class: 'marca' }, 'NOVEDADES'), inov,
+        el('div', { class: 'form-linea' }, el('button', { onclick: async () => {
+          const por = perfil?.nombre || '', ts = new Date().toISOString();
+          const r = await sb.from('cal_aviso').upsert([{ k: 'objetivo-' + mesK, texto: iobj.value.trim(), por, ts }, { k: 'novedades', texto: inov.value.trim(), por, ts }]);
+          if (r.error) return alert('No se pudo guardar: ' + r.error.message);
+          mostrar('calendario');
+        } }, 'Guardar'), el('button', { class: 'sec', onclick: () => dibujarCartel(false) }, 'Cancelar')));
+      return;
+    }
+    if (sinAviso) { ocultarCartel = !esJefa(); cartel.replaceChildren(el('p', { class: 'fuente' }, 'Para activar el cartel de novedades y objetivo del mes falta crear una tabla (archivo sql/calendario.sql).')); return; }
+    if (!nov && !obj && !esJefa()) { ocultarCartel = true; return; }
+    cartel.replaceChildren(...[
+      el('div', { class: 'dias' }, el('p', { class: 'marca', style: 'margin:0;flex:1' }, 'CARTEL'),
+        esJefa() ? el('button', { class: 'sec mini', onclick: () => dibujarCartel(true) }, nov || obj ? 'Editar' : 'Agregar') : null),
+      obj ? el('div', {}, el('p', { class: 'marca' }, 'OBJETIVO DE ' + mesNombre.toUpperCase()), el('p', { class: 'cartel-txt' }, obj)) : null,
+      nov ? el('div', {}, el('p', { class: 'marca' }, 'NOVEDADES'), el('p', { class: 'cartel-txt' }, nov)) : null,
+      !nov && !obj ? el('p', { class: 'fuente' }, 'Todavía no hay novedades ni objetivo del mes. Tocá "Agregar".') : null].filter(Boolean));
+  };
+  dibujarCartel(false);
+  if (!ocultarCartel) c.append(cartel);
+
   c.append(el('div', { class: 'tarjeta' },
     el('div', { class: 'dias' },
       el('button', { class: 'sec mini', onclick: () => mover(-1) }, '←'),
@@ -163,7 +234,7 @@ async function verCalendario(c, h) {
       const lista = tareas.filter(x => x.tipo === tipo);
       if (!lista.length) return null;
       return el('div', {},
-        el('p', { class: 'marca' }, { rutina: 'RUTINA DIARIA · EN ESTE ORDEN', dia: 'TAREAS DEL DÍA', cierre: 'CIERRE DE MES' }[tipo]),
+        el('p', { class: 'marca' }, { rutina: 'RUTINA DIARIA · EN ESTE ORDEN', dia: 'TAREAS DEL DÍA', cierre: 'CIERRE DE MES · ÚLTIMO DÍA HÁBIL' }[tipo]),
         lista.map((x, i) => el('div', { class: 'fila' + (hechas.has(x.id) ? ' hecha' : '') },
           el('input', { type: 'checkbox', checked: hechas.has(x.id), onchange: async e => {
             if (e.target.checked) await sb.from('cal_tildes').upsert({ tarea_id: x.id, fecha, hecha: true });
@@ -178,6 +249,33 @@ async function verCalendario(c, h) {
           } }, '✕'))));
     }),
     tareas.length ? null : el('p', { class: 'fuente' }, habil ? 'No hay tareas para este día.' : 'Fin de semana.')));
+
+  c.append(el('details', { class: 'tarjeta' }, el('summary', {}, 'Si sobra tiempo: aprender'),
+    el('ul', { class: 'sobra' }, SI_SOBRA.map(x => el('li', {}, x)))));
+
+  // Mes completo (lunes a viernes): tocá un día para verlo
+  const y = diaCal.getFullYear(), m = diaCal.getMonth();
+  const primero = new Date(y, m, 1), ultimo = new Date(y, m + 1, 0);
+  const ini = new Date(primero); ini.setDate(1 - ((primero.getDay() + 6) % 7));
+  const celdas = [];
+  for (let d = new Date(ini); d <= ultimo || d.getDay() !== 6; d.setDate(d.getDate() + 1)) {
+    const dd = new Date(d), w = dd.getDay();
+    if (w === 0 || w === 6) continue;
+    const enMes = dd.getMonth() === m;
+    const del = enMes ? todas.filter(x => aplicaDia(x, dd) && x.tipo !== 'rutina') : [];
+    const esCierre = enMes && ultimoHabil(dd);
+    celdas.push(el('div', { class: 'cal-cel' + (enMes ? '' : ' fuera') + (iso(dd) === iso(new Date()) ? ' hoy' : '') + (iso(dd) === fecha ? ' sel' : '') + (esCierre ? ' cierre' : ''),
+      onclick: () => { diaCal = dd; mostrar('calendario'); } },
+      el('div', { class: 'cal-n' }, String(dd.getDate()), esCierre ? el('b', {}, 'Cierre') : null),
+      enMes ? del.filter(x => x.tipo === 'dia').slice(0, 4).map(x => el('span', { class: 'cal-t' }, x.titulo)) : null));
+  }
+  c.append(el('div', { class: 'tarjeta' },
+    el('div', { class: 'dias' }, el('h2', { style: 'margin:0;text-transform:capitalize' }, mesNombre),
+      el('button', { class: 'sec mini', onclick: () => { diaCal = new Date(y, m - 1, 1); mostrar('calendario'); } }, '←'),
+      el('button', { class: 'sec mini', onclick: () => { diaCal = new Date(); mostrar('calendario'); } }, 'Este mes'),
+      el('button', { class: 'sec mini', onclick: () => { diaCal = new Date(y, m + 1, 1); mostrar('calendario'); } }, '→')),
+    el('div', { class: 'cal-grid' }, ['Lun', 'Mar', 'Mié', 'Jue', 'Vie'].map(n => el('div', { class: 'cal-dow' }, n)), celdas),
+    el('p', { class: 'fuente' }, 'En cada día se ve la rutina 1 → 7 y, ahí abajo, las tareas propias de ese día. El cierre de mes es el último día hábil.')));
 
   // Agregar tarea (jefa y pasante)
   const titulo = el('input', { placeholder: 'Nueva tarea' });
@@ -198,7 +296,7 @@ async function verCalendario(c, h) {
           orden: 100 });
         mostrar('calendario');
       } }, 'Agregar'))));
-  c.append(el('p', { class: 'fuente' }, 'Los botones de actualizar cuentas del calendario viejo siguen en la herramienta original. '), botonAbrir(h));
+  c.append(el('p', { class: 'fuente' }, 'El botón "Actualizar ctas" del calendario viejo sigue en la herramienta original (usa la PC de Victoria). '), botonAbrir(h) || '');
 }
 
 // ───────── Mensajes de Cobranza ─────────
