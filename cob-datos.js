@@ -331,10 +331,10 @@ async function autoImportar(){
   const c = await cfg();
   if (c.AUTO_LOCK && Date.now() - Date.parse(c.AUTO_LOCK) < 3 * 60e3) return [];
   const ult = t => r.data.find(x => x.tipo === t);
-  const pend = ['asig', 'mati_com', 'mati_dec', 'maestro', 'deuda'].map(ult).filter(x => x && x.id > (+c['AUTO_' + x.tipo.toUpperCase() + '_ID'] || 0));
+  const pend = ['asig', 'mati_com', 'mati_dec', 'maestro', 'deuda'].map(ult).filter(x => x && (x.id > (+c['AUTO_' + x.tipo.toUpperCase() + '_ID'] || 0) || (x.tipo === 'deuda' && c.AUTO_DEUDA_NOMBRE !== x.nombre)));
   if (!pend.length) return [];
   await setCfg('AUTO_LOCK', new Date().toISOString());
-  const msgs = [];
+  const msgs = []; let fallo = false;
   try {
     for (const x of pend) {
       const nombre = String(x.nombre).split('|')[0];
@@ -350,14 +350,15 @@ async function autoImportar(){
           const b = chk(await sb.from('cob_archivos').select('b64').eq('id', x.id).single());
           await traerMati(x.tipo, JSON.parse(new TextDecoder('utf-8').decode(Uint8Array.from(atob(b.b64), ch => ch.charCodeAt(0)))));
         } catch (err) { await log('Clientes de Mati: no pude leer ' + nombre + ' (' + (err.message || err) + ')'); }
-      } else if (!(x.tipo === 'deuda' && c.ULTIMO_ARCHIVO === nombre)) {
+      } else if (!(x.tipo === 'deuda' && c.AUTO_DEUDA_NOMBRE === x.nombre)) {
         const b = chk(await sb.from('cob_archivos').select('b64').eq('id', x.id).single());
         const f = b64aFile(b.b64, nombre);
         try {
           const m = x.tipo === 'maestro' ? await importarMaestro(f) : await importarDeuda(f);
           msgs.push(m);
+          if (x.tipo === 'deuda') await setCfg('AUTO_DEUDA_NOMBRE', x.nombre);
           await log('Carga automática: ' + nombre);
-        } catch (err) { await log('Carga automática falló (' + nombre + '): ' + (err.message || err)); }
+        } catch (err) { fallo = true; const t = 'No pude cargar ' + nombre + ': ' + (err.message || err); window.COB_AUTO_ERR = (window.COB_AUTO_ERR ? window.COB_AUTO_ERR + ' · ' : '') + t; await log('Carga automática falló (' + nombre + '): ' + (err.message || err)); continue; }
       }
       await setCfg('AUTO_' + x.tipo.toUpperCase() + '_ID', x.id);
     }
@@ -376,8 +377,9 @@ window.cobArrancar = async function(){
     const p = chk(await sb.from('perfiles').select('*').eq('id', session.user.id).maybeSingle());
     if (!p || !['jefa','pasante'].includes(p.rol)) { s.textContent = 'Sin acceso'; s.classList.add('err'); return; }
     QUIEN = p.nombre || p.usuario || session.user.email || '';
+    if (p.rol === 'jefa') { try { await autoImportar(); } catch (e) { console.warn('auto', e); } }
     window.BOOT = await getData();
-    const sc = document.createElement('script'); sc.src = 'cob-app.js?v=49'; document.body.appendChild(sc);
+    const sc = document.createElement('script'); sc.src = 'cob-app.js?v=50'; document.body.appendChild(sc);
   } catch (e) { s.textContent = 'Error: ' + (e.message || e); s.classList.add('err'); }
 };
 })();

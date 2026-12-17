@@ -1327,6 +1327,7 @@ function incobSugHTML(){
 .incb{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}`; document.head.appendChild(st); })();
 
 // ---------- Carga automática del Excel por prioridad y del maestro ----------
+if (window.COB_AUTO_ERR) setTimeout(()=>toast('Ojo: el Excel nuevo de Drive no se pudo cargar. '+window.COB_AUTO_ERR), 800);
 if (ADMIN) setTimeout(async ()=>{
   if (saving) return;
   try { saving++; const msgs = await api('autoImportar'); saving--;
