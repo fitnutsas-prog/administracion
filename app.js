@@ -137,14 +137,25 @@ async function indicadoresInicio(box) {
   const a = ph(), b = ph(), c = ph();
   (async () => {
     try {
+      // Cuentas corrientes: % que subieron o bajaron en 24 horas, del mediodía de ayer al mediodía de hoy (hora de Argentina)
       const d = new Date(); d.setDate(d.getDate() - 45);
-      const [h, cf] = await Promise.all([sb.from('cob_hist').select('fecha,x').gte('fecha', iso(d)).order('fecha'), sb.from('cob_config').select('valor').eq('clave', 'META_TOTAL').maybeSingle()]);
+      const [h, cf, lg] = await Promise.all([sb.from('cob_hist').select('fecha,x').gte('fecha', iso(d)).order('fecha'), sb.from('cob_config').select('valor').eq('clave', 'META_TOTAL').maybeSingle(), sb.from('cob_config').select('valor').eq('clave', 'DEUDA_LOG').maybeSingle()]);
       const por = {}; (h.data || []).forEach(r => { por[r.fecha] = (por[r.fecha] || 0) + (+(r.x && r.x.total) || 0); });
       const f = Object.keys(por).sort(); if (!f.length) throw 0;
-      const hoy = por[f[f.length - 1]], ant = f.length > 1 ? por[f[f.length - 2]] : null, meta = (cf.data && +cf.data.valor) || 150e6;
-      const dif = ant == null ? '' : (hoy <= ant ? 'bajó ' : 'subió ') + M(hoy - ant) + ' desde el corte anterior · ';
-      puesto(a, tarj('💰', 'Cobranzas', M(hoy), dif + (hoy <= meta ? 'meta cumplida' : 'faltan ' + M(hoy - meta) + ' para la meta'), ant != null && hoy > ant ? 'mal' : 'bien', 'cobranzas'));
-    } catch (_) { puesto(a, tarj('💰', 'Cobranzas', '—', 'Todavía no hay datos de deuda', '', 'cobranzas')); }
+      let log = []; try { log = JSON.parse((lg.data && lg.data.valor) || '[]'); } catch (_) {}
+      const ar = new Date(Date.now() - 3 * 3600e3), y = ar.getUTCFullYear(), mo = ar.getUTCMonth(), dd = ar.getUTCDate();
+      const mediodia = k => Date.UTC(y, mo, dd + k, 15); // 12:00 de Argentina = 15:00 UTC
+      const fin = Math.min(Date.now(), mediodia(0)), ini = mediodia(-1);
+      const valorA = t => { // deuda total que había en ese momento
+        const e = log.filter(x => Date.parse(x.t) <= t).pop(); if (e) return e.s;
+        const dia = new Date(t - 3 * 3600e3).toISOString().slice(0, 10), k = f.filter(x => x <= dia).pop(); return k ? por[k] : null;
+      };
+      const vFin = valorA(fin), vIni = valorA(ini), meta = (cf.data && +cf.data.valor) || 150e6;
+      if (vFin == null) throw 0;
+      const pct = vIni ? (vFin - vIni) / vIni * 100 : null;
+      const tx = pct == null ? 'sin dato de ayer para comparar' : Math.abs(pct) < 0.05 ? 'sin cambios de mediodía a mediodía' : (pct < 0 ? 'bajaron' : 'subieron') + ' ' + M(vFin - vIni) + ' (de ' + M(vIni) + ') de mediodía a mediodía';
+      puesto(a, tarj('💰', 'Cuentas corrientes', pct == null ? M(vFin) : (pct > 0 ? '▲ ' : pct < 0 ? '▼ ' : '') + Math.abs(pct).toLocaleString('es-AR', { maximumFractionDigits: 1 }) + '%', tx + ' · deuda ' + M(vFin) + ' · meta ' + M(meta), pct == null ? '' : pct > 0.05 ? 'mal' : 'bien', 'cobranzas'));
+    } catch (_) { puesto(a, tarj('💰', 'Cuentas corrientes', '—', 'Todavía no hay datos de deuda', '', 'cobranzas')); }
   })();
   (async () => {
     try {
