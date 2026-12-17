@@ -137,6 +137,9 @@ async function diasEnLaCalle(lugar, tarj, M) {
     const hoy = new Date(), mes = iso(hoy).slice(0, 7);
     const [cf, h] = await Promise.all([sb.from('cob_config').select('valor').eq('clave', 'VENTAS_MES').maybeSingle(), sb.from('cob_hist').select('fecha,x').order('fecha', { ascending: false }).limit(60)]);
     let v = null; try { v = JSON.parse((cf.data && cf.data.valor) || 'null'); } catch (_) {}
+    // si el script de Drive ya subió las ventas del mes desde Chess, se usan esas (y no hace falta cargarlas a mano)
+    const vm = await sb.from('ventas_mes').select('*').eq('mes', mes).maybeSingle();
+    if (!vm.error && vm.data) v = { mes, e1: +vm.data.e1_neto, e2: +vm.data.e2_total, al: String(vm.data.ts).slice(0, 10), auto: true };
     const f = (h.data || [])[0] && h.data[0].fecha, ven = (h.data || []).filter(r => r.fecha === f).reduce((a, r) => a + (+(r.x && r.x.vencido) || 0), 0);
     const cargar = () => {
       const a = prompt('Ventas del mes en la empresa 1 (blanco), NETAS sin IVA. Solo números:', v && v.mes === mes ? v.e1 : ''); if (a === null) return;
@@ -152,8 +155,8 @@ async function diasEnLaCalle(lugar, tarj, M) {
     } else {
       const dh = diasHabilesMes(hoy), venta = (+v.e1 || 0) + (+v.e2 || 0), prom = venta / Math.max(dh, 1);
       if (!prom || !ven) t = tarj('🚚', 'Días en la calle', '—', 'Faltan datos de ventas o de deuda vencida', '', 'inicio');
-      else { const dias = ven / prom; t = tarj('🚚', 'Días en la calle', dias.toLocaleString('es-AR', { maximumFractionDigits: 1 }), `vencido ${M(ven)} ÷ venta diaria ${M(prom)} (${dh} días hábiles) · ventas cargadas al ${String(v.al).split('-').reverse().join('/')}${esJefa() ? ' · tocá para actualizar' : ''}`, dias > 30 ? 'mal' : 'bien', 'inicio'); }
-      t.onclick = esJefa() ? cargar : null;
+      else { const dias = ven / prom; t = tarj('🚚', 'Días en la calle', dias.toLocaleString('es-AR', { maximumFractionDigits: 1 }), `vencido ${M(ven)} ÷ venta diaria ${M(prom)} (${dh} días hábiles) · ventas cargadas al ${String(v.al).split('-').reverse().join('/')}${esJefa() && !v.auto ? ' · tocá para actualizar' : ''}${v.auto ? ' · desde Chess' : ''}`, dias > 30 ? 'mal' : 'bien', 'inicio'); }
+      t.onclick = esJefa() && !v.auto ? cargar : null;
     }
     poner(t);
   } catch (_) { poner(tarj('🚚', 'Días en la calle', '—', 'No pude calcularlo', '', 'inicio')); }
