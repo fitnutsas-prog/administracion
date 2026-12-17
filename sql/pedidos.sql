@@ -33,8 +33,10 @@ create table if not exists public.ped_demo (
   desde text,                      -- fecha del control en que apareció
   activo boolean default true,
   por text,
+  modo text,                       -- 'siempre' | 'aveces' | null (sin preguntar)
   ts timestamptz default now()
 );
+alter table public.ped_demo add column if not exists modo text;
 alter table public.ped_demo enable row level security;
 drop policy if exists ped_demo_rw on public.ped_demo;
 create policy ped_demo_rw on public.ped_demo for all to authenticated
