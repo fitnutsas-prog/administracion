@@ -29,7 +29,7 @@ function demoClientes(){
   const base = (D.demo && D.demo.clientes) || [];
   if (!DM) return base;
   const porK = {}; base.forEach(r => porK[kCli(r.cliente)] = r);
-  return Object.values(DM).filter(x => x.activo !== false).map(x => Object.assign({ cliente: x.cliente, nota: x.nota || '', enDemo: [], en01: [] }, porK[x.k] || {}, { desde: x.desde }))
+  return Object.values(DM).filter(x => x.activo !== false).map(x => Object.assign({ cliente: x.cliente, nota: x.nota || '', enDemo: [], en01: [] }, porK[x.k] || {}, { desde: x.desde, modo: x.modo || '' }))
     .sort((a, b) => ((b.en01 || []).length > 0) - ((a.en01 || []).length > 0) || String(a.cliente).localeCompare(String(b.cliente)));
 }
 async function juntarDemo(d){
@@ -42,6 +42,9 @@ async function juntarDemo(d){
   const nuevos = Object.keys(cand).filter(k => !DM[k]).map(k => ({ k, cliente: cand[k].cliente, nota: cand[k].nota, desde: d.fecha, activo: true, por: 'automático', ts: new Date().toISOString() }));
   if (nuevos.length) { try { chk(await sb.from('ped_demo').upsert(nuevos)); nuevos.forEach(f => DM[f.k] = f); } catch (e) { console.warn('ped_demo', e); } }
 }
+const MODOS = [['', 'Sin preguntar'], ['siempre', 'Siempre en DEMO'], ['aveces', 'A veces']];
+const modoSel = r => DM ? `<select class="modo" data-demo-modo="${esc(kCli(r.cliente))}" aria-label="Qué dice el vendedor">${MODOS.map(([v, t]) => `<option value="${v}" ${v === (r.modo || '') ? 'selected' : ''}>${t}</option>`).join('')}</select>` : '';
+const modoChip = r => r.modo === 'siempre' ? '<span class="chip mal">Confirmado: pasar a DEMO</span>' : r.modo === 'aveces' ? '<span class="chip med">A veces: preguntar al vendedor</span>' : '<span class="chip med">Preguntar al vendedor si va en DEMO</span>';
 const kDemo = r => 'demo-' + nrm(r.cliente) + '-' + (r.en01 || []).join('.');
 
 function resumen(d){
@@ -127,6 +130,7 @@ const CSS = `
 #pd .chip.mal{background:#fdecea;color:var(--rojo)}#pd .chip.med{background:#fff4e0;color:var(--naranja)}#pd .chip.ok{background:#e7f4ec;color:var(--acento)}
 #pd .ln{font-size:13px;line-height:1.4;margin-top:4px}#pd .ln b{color:var(--suave);font-weight:600}
 #pd .gest{display:grid;gap:4px;justify-items:end;align-content:start}#pd .envio{flex-direction:row;align-items:center;gap:8px;font-size:15px;font-weight:600;color:var(--texto);cursor:pointer}#pd .envio input{width:22px;height:22px;accent-color:var(--acento);cursor:pointer}#pd .gest select,#pd .gest input{width:100%;font:inherit;font-size:13px}
+#pd select.modo{width:auto;font:inherit;font-size:13px;padding:3px 6px}
 #pd .ok2{font-size:12px;color:var(--suave)}
 #pd .kp{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-bottom:12px}
 #pd .kp div{background:#fff;border:1px solid var(--borde);border-radius:10px;padding:10px 12px;font-size:12px;color:var(--suave)}
@@ -173,13 +177,13 @@ function ccHTML(){
 function demoHTML(){
   const dm = demoClientes(), l = ver === 'todos' ? dm : dm.filter(r => (r.en01 || []).length && ABIERTO((G[kDemo(r)] || {}).e) === (ver === 'pend'));
   return (l.length ? '<div class="pd-tab">' + l.map(r => { const a = r.enDemo || [], b = r.en01 || []; return `<div class="pd-row ${b.length && ABIERTO((G[kDemo(r)] || {}).e) ? '' : 'hecho'}">
-      <div><div class="nm">${esc(r.cliente)}</div><div class="chips">${b.length ? '<span class="chip mal">Pedido ' + esc(b.join(', ')) + ' en la empresa 01</span><span class="chip med">Preguntar al vendedor si va en DEMO</span>' : ''}${a.length ? '<span class="chip ok">Ya en DEMO: ' + esc(a.join(', ')) + '</span>' : ''}${a.length || b.length ? '' : '<span>Sin pedido hoy</span>'}</div>
-      ${r.nota ? `<div class="ln"><b>Comentario:</b> ${esc(r.nota)}</div>` : ''}</div>
+      <div><div class="nm">${esc(r.cliente)}</div><div class="chips">${b.length ? '<span class="chip mal">Pedido ' + esc(b.join(', ')) + ' en la empresa 01</span>' + modoChip(r) : ''}${a.length ? '<span class="chip ok">Ya en DEMO: ' + esc(a.join(', ')) + '</span>' : ''}${a.length || b.length ? '' : '<span>Sin pedido hoy</span>'}</div>
+      ${r.nota ? `<div class="ln"><b>Comentario:</b> ${esc(r.nota)}</div>` : ''}${DM ? `<div class="ln"><b>Qué dice el vendedor:</b> ${modoSel(r)}</div>` : ''}</div>
       ${b.length ? gestHTML(kDemo(r), EST_DEMO, { cliente: r.cliente, pedidos: b }) : '<div></div>'}</div>`; }).join('') + '</div>' : vacio(ver === 'pend' ? 'No hay clientes de DEMO con pedido en la empresa 01.' : 'Todavía no hay clientes anotados.'))
     + (DM ? `<details id="pdDemoDet" class="tarjeta" ${demoAbierto ? 'open' : ''}><summary>Todos los clientes que suelen facturar en DEMO (${demoClientes().length})</summary>
       <div class="pd-bar" style="margin:10px 0"><input id="pdDemoNuevo" type="text" placeholder="Número y nombre del cliente (ej. 1167 WENG XIAOHUI)" style="flex:1;min-width:220px"><button class="mini" data-demo-add="1">Agregar</button></div>
-      <table><thead><tr><th>Cliente</th><th>Desde</th><th>Nota</th><th></th></tr></thead><tbody>${demoClientes().map(r => `<tr><td>${esc(r.cliente)}</td><td>${fAR(r.desde)}</td><td>${esc(r.nota || '')}</td><td class="n"><button class="sec mini" data-demo-del="${esc(kCli(r.cliente))}" title="Sacar de la lista">✕</button></td></tr>`).join('')}</tbody></table>
-      <p class="fuente">La lista se va armando sola: cada cliente que aparece con un pedido en DEMO queda guardado y no se borra solo.</p></details>`
+      <table><thead><tr><th>Cliente</th><th>Desde</th><th>Nota</th><th>Qué dice el vendedor</th><th></th></tr></thead><tbody>${demoClientes().map(r => `<tr><td>${esc(r.cliente)}</td><td>${fAR(r.desde)}</td><td>${esc(r.nota || '')}</td><td>${modoSel(r)}</td><td class="n"><button class="sec mini" data-demo-del="${esc(kCli(r.cliente))}" title="Sacar de la lista">✕</button></td></tr>`).join('')}</tbody></table>
+      <p class="fuente">La lista se va armando sola: cada cliente que aparece con un pedido en DEMO queda guardado y no se borra solo. Anotá qué dice el vendedor: si es <b>Siempre en DEMO</b>, el pedido sale como confirmado para pasar a DEMO; si es <b>A veces</b> o todavía no preguntaste, sale para preguntarle.</p></details>`
       : '<p class="fuente">Cuando se cree la tabla ped_demo en la base, la lista de clientes que siempre piden DEMO se va a ir guardando sola.</p>')
     + `<p class="fuente">${esc((D.demo && D.demo.resumen) || '')}</p>`;
 }
@@ -260,7 +264,14 @@ async function clic(e){
   }
 }
 async function cambio(e){
-  const t = e.target, box = t.closest('.gest[data-k]'); if (!box || !t.dataset.f) return;
+  const t = e.target;
+  if (t.dataset && t.dataset.demoModo) {
+    const k = t.dataset.demoModo; if (!DM || !DM[k]) return;
+    try { const f = Object.assign({}, DM[k], { modo: t.value || null, por: YO, ts: new Date().toISOString() }); chk(await sb.from('ped_demo').upsert(f)); DM[k] = f; toast('Guardado'); render(); }
+    catch (err) { toast('No se pudo guardar: ' + err.message); }
+    return;
+  }
+  const box = t.closest('.gest[data-k]'); if (!box || !t.dataset.f) return;
   const s = box.querySelector('.ok2'), k = box.dataset.k;
   let info = {}; try { info = JSON.parse(box.dataset.info || '{}'); } catch (_) {}
   try {
