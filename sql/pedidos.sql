@@ -24,3 +24,19 @@ drop policy if exists ped_gest_rw on public.ped_gest;
 create policy ped_gest_rw on public.ped_gest for all to authenticated
   using (exists (select 1 from public.perfiles p where p.id = auth.uid() and p.rol in ('jefa','pasante')))
   with check (exists (select 1 from public.perfiles p where p.id = auth.uid() and p.rol in ('jefa','pasante')));
+
+-- Clientes que siempre piden la factura en DEMO (se va armando sola desde los controles; no se borra nada)
+create table if not exists public.ped_demo (
+  k text primary key,              -- número de cliente
+  cliente text not null,           -- "1167 WENG XIAOHUI"
+  nota text,
+  desde text,                      -- fecha del control en que apareció
+  activo boolean default true,
+  por text,
+  ts timestamptz default now()
+);
+alter table public.ped_demo enable row level security;
+drop policy if exists ped_demo_rw on public.ped_demo;
+create policy ped_demo_rw on public.ped_demo for all to authenticated
+  using (exists (select 1 from public.perfiles p where p.id = auth.uid() and p.rol in ('jefa','pasante')))
+  with check (exists (select 1 from public.perfiles p where p.id = auth.uid() and p.rol in ('jefa','pasante')));
