@@ -141,21 +141,39 @@ async function diasEnLaCalle(lugar, tarj, M) {
     const vm = await sb.from('ventas_mes').select('*').eq('mes', mes).maybeSingle();
     if (!vm.error && vm.data) v = { mes, e1: +vm.data.e1_neto, e2: +vm.data.e2_total, al: String(vm.data.ts).slice(0, 10), auto: true };
     const f = (h.data || [])[0] && h.data[0].fecha, ven = (h.data || []).filter(r => r.fecha === f).reduce((a, r) => a + (+(r.x && r.x.vencido) || 0), 0);
+    // Se eligen los Excel diarios del mes (ventas_AAAA-MM-DD.xlsx) y la app suma: empresa 1 neto sin IVA + empresa 2 con IVA
     const cargar = () => {
-      const a = prompt('Ventas del mes en la empresa 1 (blanco), NETAS sin IVA. Solo números:', v && v.mes === mes ? v.e1 : ''); if (a === null) return;
-      const b = prompt('Ventas del mes en la empresa 2 (DEMO), CON IVA incluido. Solo números:', v && v.mes === mes ? v.e2 : ''); if (b === null) return;
-      const n = x => Number(String(x).replace(/\./g, '').replace(',', '.').replace(/[^0-9.\-]/g, ''));
-      if (!isFinite(n(a)) || !isFinite(n(b))) return alert('Escribí solo números.');
-      sb.from('cob_config').upsert({ clave: 'VENTAS_MES', valor: JSON.stringify({ mes, e1: n(a), e2: n(b), al: iso(hoy), por: perfil?.nombre || '' }) }).then(r => { if (r.error) alert('No se pudo guardar: ' + r.error.message); else mostrar('inicio'); });
+      const inp = el('input', { type: 'file', multiple: true, accept: '.xlsx,.xls', style: 'display:none' });
+      inp.onchange = async () => {
+        const fs = [...inp.files]; if (!fs.length) return;
+        try {
+          if (!window.XLSX) await new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'; sc.onload = ok; sc.onerror = () => no(new Error('No pude cargar el lector de Excel')); document.head.appendChild(sc); });
+          const porDia = {};
+          for (const f of fs) {
+            const m = /(\d{4}-\d{2}-\d{2})/.exec(f.name); if (!m || m[1].slice(0, 7) !== mes) continue;
+            const wb = XLSX.read(await f.arrayBuffer(), { cellDates: true }), rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '' });
+            let e1 = 0, e2 = 0, n = 0;
+            rows.forEach(r => { if (String(r.anulado).toUpperCase() === 'SI') return; const emp = String(r.idEmpresa);
+              if (emp === '1') { e1 += Number(r.subtotalNeto) || 0; n++; } else if (emp === '2') { e2 += Number(r.subtotalFinal) || 0; n++; } });
+            porDia[m[1]] = { e1, e2, n };
+          }
+          const dias = Object.keys(porDia).sort(); if (!dias.length) return alert('No encontré archivos de este mes. Tienen que llamarse ventas_' + mes + '-DD.xlsx.');
+          const e1 = Math.round(dias.reduce((a, d) => a + porDia[d].e1, 0)), e2 = Math.round(dias.reduce((a, d) => a + porDia[d].e2, 0));
+          if (!confirm(`${dias.length} días (del ${dias[0].slice(8)} al ${dias[dias.length - 1].slice(8)}).\nEmpresa 1 neto sin IVA: $ ${e1.toLocaleString('es-AR')}\nEmpresa 2 DEMO con IVA: $ ${e2.toLocaleString('es-AR')}\n¿Guardar?`)) return;
+          const r = await sb.from('cob_config').upsert({ clave: 'VENTAS_MES', valor: JSON.stringify({ mes, e1, e2, al: dias[dias.length - 1], dias: dias.length, por: perfil?.nombre || '' }) });
+          if (r.error) alert('No se pudo guardar: ' + r.error.message); else mostrar('inicio');
+        } catch (e) { alert('No pude leer los archivos: ' + (e.message || e)); }
+      };
+      document.body.appendChild(inp); inp.click(); setTimeout(() => inp.remove(), 60000);
     };
     let t;
     if (!v || v.mes !== mes) {
-      t = tarj('🚚', 'Días en la calle', '—', 'Falta cargar las ventas facturadas del mes' + (esJefa() ? ' (tocá acá)' : ''), '', 'inicio');
+      t = tarj('🚚', 'Días en la calle', '—', 'Falta cargar las ventas facturadas del mes' + (esJefa() ? ' (tocá acá y elegí los Excel ventas_… del mes)' : ''), '', 'inicio');
       t.onclick = esJefa() ? cargar : null;
     } else {
       const dh = diasHabilesMes(hoy), venta = (+v.e1 || 0) + (+v.e2 || 0), prom = venta / Math.max(dh, 1);
       if (!prom || !ven) t = tarj('🚚', 'Días en la calle', '—', 'Faltan datos de ventas o de deuda vencida', '', 'inicio');
-      else { const dias = ven / prom; t = tarj('🚚', 'Días en la calle', dias.toLocaleString('es-AR', { maximumFractionDigits: 1 }), `vencido ${M(ven)} ÷ venta diaria ${M(prom)} (${dh} días hábiles) · ventas cargadas al ${String(v.al).split('-').reverse().join('/')}${esJefa() && !v.auto ? ' · tocá para actualizar' : ''}${v.auto ? ' · desde Chess' : ''}`, dias > 30 ? 'mal' : 'bien', 'inicio'); }
+      else { const dias = ven / prom; t = tarj('🚚', 'Días en la calle', dias.toLocaleString('es-AR', { maximumFractionDigits: 1 }), `vencido ${M(ven)} ÷ venta diaria ${M(prom)} (${dh} días hábiles) · ventas hasta el ${String(v.al).split('-').reverse().join('/')}${esJefa() && !v.auto ? ' · tocá para volver a cargar los Excel' : ''}${v.auto ? ' · desde Chess' : ''}`, dias > 30 ? 'mal' : 'bien', 'inicio'); }
       t.onclick = esJefa() && !v.auto ? cargar : null;
     }
     poner(t);
