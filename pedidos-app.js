@@ -63,6 +63,22 @@ async function traerScript(){
   if (!d || d.error || !d.fecha) throw new Error(d && d.error ? d.error : 'El script no devolvió datos');
   return d;
 }
+// Control que la tarea programada deja como archivo en Drive (pedidos-control.json, mismo formato que le mandaba al script). Se lee con el ingreso de Google.
+async function traerDrive(){
+  if (typeof googleToken !== 'function') throw new Error('sin Google');
+  const gq = await sb.from('cob_config').select('valor').eq('clave', 'GOOGLE_CLIENT_ID').maybeSingle(), cid = (gq.data && gq.data.valor) || '';
+  if (!cid) throw new Error('sin Google');
+  const H = { Authorization: 'Bearer ' + await googleToken(cid, false) };
+  const q = encodeURIComponent("'1gtXdWu3TkFT6IMyaAG5WV-5xIjpxH5aE' in parents and name = 'pedidos-control.json' and trashed = false");
+  const lr = await fetch('https://www.googleapis.com/drive/v3/files?q=' + q + '&orderBy=modifiedTime%20desc&pageSize=1&fields=files(id)', { headers: H });
+  if (!lr.ok) throw new Error('Drive ' + lr.status);
+  const f = ((await lr.json()).files || [])[0]; if (!f) throw new Error('sin archivo');
+  const dr = await fetch('https://www.googleapis.com/drive/v3/files/' + f.id + '?alt=media', { headers: H });
+  if (!dr.ok) throw new Error('Drive ' + dr.status);
+  const d = await dr.json();
+  if (!d || !d.fecha) throw new Error('El archivo de Drive no trae datos');
+  return d;
+}
 // El vendedor de cada cliente es el de su ruta en Chess (maestro de clientes de Cobranzas), no el que figura en el pedido.
 async function corregirVendedores(d){
   try {
@@ -89,7 +105,7 @@ async function getDatos(){
   let d = null, dbRow = null;
   if (!sinBase && hist.length) { try { dbRow = chk(await sb.from('ped_control').select('fecha,d,r').eq('fecha', hist[0].fecha).maybeSingle()); } catch (e) { console.warn('ultimo control', e); } }
   let sd = null;
-  try { sd = await traerScript(); } catch (e) { if (!dbRow) aviso = 'No pude traer el último control del script (' + (e.message || e) + ').'; }
+  try { sd = await traerDrive(); } catch (_) { try { sd = await traerScript(); } catch (e) { if (!dbRow) aviso = 'No pude traer el último control (' + (e.message || e) + ').'; } }
   const sigS = sd ? resumen(sd).sig : null;
   const scriptMasNuevo = sd && (!dbRow || sd.fecha > dbRow.fecha || (sd.fecha === dbRow.fecha && !(dbRow.r && dbRow.r.fuente === 'tarea') && (!dbRow.r || dbRow.r.sig !== sigS)));
   if (scriptMasNuevo) {
