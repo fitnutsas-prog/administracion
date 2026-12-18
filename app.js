@@ -238,6 +238,44 @@ async function costoLogistico(lugar, tarj, M) {
         }
       }
     } catch (_) {}
+    // Google Drive desde la app (sin scripts): la jefa entra una vez con su cuenta de Google y la app lee sola el Excel de logística
+    const CARPETA_COSTO = '1oRWiIrleTPG8wEv7DyuOLvwUSkXqF3gW';
+    let gcid = ''; try { const gq = await sb.from('cob_config').select('valor').eq('clave', 'GOOGLE_CLIENT_ID').maybeSingle(); gcid = (gq.data && gq.data.valor) || ''; } catch (_) {}
+    const gToken = (interactivo) => new Promise((ok, no) => {
+      const go = () => google.accounts.oauth2.initTokenClient({ client_id: gcid, scope: 'https://www.googleapis.com/auth/drive.readonly', prompt: interactivo ? '' : 'none',
+        callback: r => r.access_token ? ok(r.access_token) : no(new Error(r.error || 'sin permiso')), error_callback: e => no(new Error((e && e.type) || 'error'))
+      }).requestAccessToken();
+      if (window.google && google.accounts && google.accounts.oauth2) return go();
+      const sc = document.createElement('script'); sc.src = 'https://accounts.google.com/gsi/client'; sc.onload = go; sc.onerror = () => no(new Error('No pude cargar Google')); document.head.appendChild(sc);
+    });
+    const refrescarDrive = async (interactivo, tokYa) => {
+      const tok = tokYa || await gToken(interactivo), H = { Authorization: 'Bearer ' + tok };
+      const q = encodeURIComponent(`'${CARPETA_COSTO}' in parents and name contains 'presupuesto transporte' and trashed = false`);
+      const lr = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&orderBy=modifiedTime%20desc&pageSize=1&fields=files(id,name,modifiedTime)`, { headers: H });
+      if (!lr.ok) throw new Error('Drive respondió ' + lr.status);
+      const f = ((await lr.json()).files || [])[0]; if (!f) throw new Error('No encontré el Excel "presupuesto transporte" en la carpeta');
+      if (c && c.mes === mes && c.arch === f.modifiedTime) { delPuente = true; return; }
+      const dr = await fetch(`https://www.googleapis.com/drive/v3/files/${f.id}?alt=media`, { headers: H });
+      if (!dr.ok) throw new Error('No pude bajar el Excel (' + dr.status + ')');
+      await cargarXLSX();
+      const r = costoLogCalc(XLSX.read(await dr.arrayBuffer()), hoy);
+      c = { mes, costo: Math.round(r.costo), nico: Math.round(r.nico), nati: Math.round(r.nati), extras: Math.round(r.extras), marcos: Math.round(r.marcos), fecha: f.modifiedTime.slice(0, 10), arch: f.modifiedTime, por: 'Google Drive' };
+      delPuente = true;
+      await sb.from('cob_config').upsert({ clave: 'COSTO_LOG', valor: JSON.stringify(c) });
+    };
+    if (gcid && esJefa() && !delPuente) { try { await refrescarDrive(false); } catch (_) {} }
+    const conectar = async () => {
+      try {
+        if (!gcid) {
+          const id = (prompt('Pegá el "ID de cliente" de Google (se crea una sola vez). Si lo dejás vacío, elegís el Excel a mano.') || '').trim();
+          if (!id) return cargar();
+          gcid = id;
+        }
+        await refrescarDrive(true);
+        await sb.from('cob_config').upsert({ clave: 'GOOGLE_CLIENT_ID', valor: gcid });
+        mostrar('inicio');
+      } catch (e) { alert('No pude conectar con Google Drive: ' + (e.message || e)); }
+    };
     const cl = await sb.from('costo_log').select('*').eq('mes', mes).maybeSingle(), auto = !cl.error && cl.data;
     if (auto) c = { mes, costo: +cl.data.costo, fecha: String(cl.data.ts).slice(0, 10) };
     const cargar = () => {
@@ -255,11 +293,11 @@ async function costoLogistico(lugar, tarj, M) {
       document.body.appendChild(inp); inp.click(); setTimeout(() => inp.remove(), 60000);
     };
     let t;
-    if (!c || c.mes !== mes) { t = tarj('🚛', 'Costo logístico', '—', 'Falta cargar el Excel "presupuesto transporte" del mes' + (esJefa() ? ' (tocá acá y elegilo)' : ''), '', 'inicio'); }
+    if (!c || c.mes !== mes) { t = tarj('🚛', 'Costo logístico', '—', 'Falta conectar el Excel de logística' + (esJefa() ? ' (tocá acá para conectar Google Drive)' : ''), '', 'inicio'); t.onclick = esJefa() ? conectar : null; poner(t); return; }
     else if (!v || v.mes !== mes || !((+v.e1 || 0) + (+v.e2 || 0))) { t = tarj('🚛', 'Costo logístico', '—', 'Falta cargar las ventas del mes (tarjeta Días en la calle)', '', 'inicio'); }
     else {
       const venta = (+v.e1 || 0) + (+v.e2 || 0), pct = c.costo / venta * 100;
-      t = tarj('🚛', 'Costo logístico', pct.toLocaleString('es-AR', { maximumFractionDigits: 2 }) + '%', `costo ${M(c.costo)} ÷ ventas ${M(venta)} · Excel del ${String(c.fecha).split('-').reverse().join('/')}${esJefa() && !auto && !delPuente ? ' · tocá para volver a cargarlo' : ''}`, '', 'inicio');
+      t = tarj('🚛', 'Costo logístico', pct.toLocaleString('es-AR', { maximumFractionDigits: 2 }) + '%', `costo ${M(c.costo)} ÷ ventas ${M(venta)} · Excel del ${String(c.fecha).split('-').reverse().join('/')}${esJefa() && !auto && !delPuente ? ' · tocá para actualizar' : ''}`, '', 'inicio');
     }
     t.onclick = esJefa() && !auto && !delPuente ? cargar : null;
     poner(t);
