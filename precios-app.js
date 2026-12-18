@@ -28,6 +28,31 @@ async function traerScript(forzar){
   return d;
 }
 
+// ───────── Datos de Chess guardados por Supabase (sin script): la app los lee al instante ─────────
+// Los precios de compra salen de las plantillas, que todavía lee el script: se guardan en la base para no esperarlo cada vez.
+async function leerCompraGuardada(){ try { const r = await sb.from('cob_config').select('valor').eq('clave', 'PRECIOS_COMPRA').maybeSingle(); return (r.data && JSON.parse(r.data.valor)) || null; } catch (_) { return null; } }
+async function refrescarCompra(forzar){
+  const s = await traerScript(forzar), m = {};
+  (s.filas || []).forEach(r => { if (r.compra) m[r.codigo] = r.compra; });
+  (s.repetidos || []).forEach(g => g.codigos.forEach(x => { if (x.compra) m[x.codigo] = x.compra; }));
+  const v = { m, f: s.compra_fecha || null, t: Date.now() };
+  try { await sb.from('cob_config').upsert({ clave: 'PRECIOS_COMPRA', valor: JSON.stringify(v) }); } catch (_) {}
+  return v;
+}
+async function traerSupabase(compra){
+  const r = await sb.from('chess_cache').select('clave,datos,ts');
+  if (r.error || !r.data || r.data.length < 4) throw new Error('Todavía no hay datos de Chess guardados en la base');
+  const m = {}; r.data.forEach(x => { m[x.clave] = x; });
+  const articulos = [].concat(...(m.articulos.datos || []).map(filas_));
+  const stock = filas_(m.stock.datos);
+  const listas = [{ nombre: 'Lista 1', filas: filas_(m.lista1.datos) }, { nombre: 'Lista 2', filas: filas_(m.lista2.datos) }];
+  if (!articulos.length) throw new Error('Chess no devolvió artículos activos.');
+  const ts = new Date(m.stock.ts), f = new Date(ts.getTime() - 3 * 3600e3).toISOString().slice(0, 10);
+  const out = calcular_({ articulos, stock, listas, compra: (compra && compra.m) || {}, hoy: f });
+  out.generado = ts.toISOString(); out.compra_fecha = (compra && compra.f) || null;
+  return out;
+}
+
 // ───────── Chess directo (la app le pregunta a Chess con el usuario que cargás acá; no se sube a ningún lado) ─────────
 const norm_ = s => String(s == null ? '' : s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const codigo_ = v => { const s = String(v).trim().toUpperCase(); return /^\d+$/.test(s) ? (s.replace(/^0+/, '') || s) : s; };
@@ -130,7 +155,17 @@ async function cargar(forzar){
   cargando = true; error = ''; render();
   const cred = credGuardada();
   try {
-    if (cred) {
+    // 1) lo que Supabase guardó de Chess (rápido); si no hay, 2) el script de siempre
+    let deSupa = null;
+    try {
+      if (forzar) { try { await sb.rpc('chess_actualizar'); } catch (_) {} }
+      let compra = await leerCompraGuardada();
+      deSupa = await traerSupabase(compra);
+      fuente = 'supabase'; aviso = '';
+      if (!compra || forzar) refrescarCompra(!!forzar).then(c => traerSupabase(c)).then(x => { D = x; guardarUlt(D); render(); }).catch(() => {});
+    } catch (_) { deSupa = null; }
+    if (deSupa) { D = deSupa; }
+    else if (cred) {
       try { D = await traerChess(cred); fuente = 'chess'; aviso = ''; }
       catch (e) { aviso = 'No pude consultar Chess directo (' + e.message + '). Se muestran los datos del script.'; D = await traerScript(forzar); fuente = 'script'; }
     } else { D = await traerScript(forzar); fuente = 'script'; aviso = ''; }
@@ -172,7 +207,7 @@ function filasHTML(){
   <tbody>${vis.map(r => `<tr><td>${esc(r.codigo)}</td><td>${esc(r.producto)}</td><td class="n">${nf.format(r.bultos)}</td><td class="n">${nf.format(r.unidades)}</td>${precio(r.compra)}${precio(r.venta_l1)}${precio(r.venta_l2)}<td>${pill(r.estado)}</td></tr>`).join('')}</tbody></table></div>`;
 }
 function conexionHTML(){
-  return `<details class="tarjeta" id="prCon"><summary><b>Datos directo de Chess</b> · ahora: ${fuente === 'chess' ? 'consultando Chess desde la app' : 'leyendo el script'}</summary>
+  return `<details class="tarjeta" id="prCon"><summary><b>Datos directo de Chess</b> · ahora: ${fuente === 'chess' ? 'consultando Chess desde la app' : fuente === 'supabase' ? 'datos de Chess guardados en la base (se actualizan solos)' : 'leyendo el script'}</summary>
     <p class="fuente">Con tu usuario de la API de Chess la app consulta stock y listas de precios sin pasar por el script. El usuario y la clave quedan solo en este navegador, no se suben a ningún lado. Los precios de compra siguen saliendo de las plantillas.</p>
     <div class="pr-bar"><input id="prU" placeholder="Usuario de Chess" autocomplete="off" value="${esc((credGuardada() || {}).u || '')}"><input id="prP" type="password" placeholder="Clave" autocomplete="off">
       <button data-act="chess">Guardar y consultar</button>${credGuardada() ? '<button class="sec" data-act="olvidar">Olvidar</button>' : ''}</div></details>`;
