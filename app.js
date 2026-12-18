@@ -131,6 +131,22 @@ const INICIO = [
 // Días en la calle = deuda vencida de cuentas corrientes / venta promedio diaria.
 // Venta del mes = empresa 1 (blanco) en NETO sin IVA + empresa 2 (DEMO) CON IVA. Promedio por día hábil (lunes a viernes, feriados incluidos) contando hoy.
 const diasHabilesMes = (hoy) => { let n = 0; for (let d = 1; d <= hoy.getDate(); d++) { const w = new Date(hoy.getFullYear(), hoy.getMonth(), d).getDay(); if (w >= 1 && w <= 5) n++; } return n; };
+// Ingreso con Google (solo lectura de Drive). El token dura una hora y se comparte entre las tarjetas del Inicio.
+let _gTok = null, _gTokHasta = 0;
+function googleToken(cid, interactivo) {
+  if (_gTok && Date.now() < _gTokHasta) return _gTok;
+  const p = new Promise((ok, no) => {
+    const go = () => google.accounts.oauth2.initTokenClient({ client_id: cid, scope: 'https://www.googleapis.com/auth/drive.readonly', prompt: interactivo ? '' : 'none',
+      callback: r => r.access_token ? ok(r.access_token) : no(new Error(r.error || 'sin permiso')), error_callback: e => no(new Error((e && e.type) || 'error'))
+    }).requestAccessToken();
+    if (window.google && google.accounts && google.accounts.oauth2) return go();
+    const sc = document.createElement('script'); sc.src = 'https://accounts.google.com/gsi/client'; sc.onload = go; sc.onerror = () => no(new Error('No pude cargar Google')); document.head.appendChild(sc);
+  });
+  _gTok = p; _gTokHasta = Date.now() + 50 * 60e3;
+  p.catch(() => { if (_gTok === p) { _gTok = null; _gTokHasta = 0; } });
+  return p;
+}
+const CARPETA_VENTAS = '1e5zb2Brmo4jV3-EDNshITUjcaopCB07-';
 async function diasEnLaCalle(lugar, tarj, M) {
   const poner = n => lugar.replaceWith(n);
   try {
@@ -140,6 +156,38 @@ async function diasEnLaCalle(lugar, tarj, M) {
     // si el script de Drive ya subió las ventas del mes desde Chess, se usan esas (y no hace falta cargarlas a mano)
     const vm = await sb.from('ventas_mes').select('*').eq('mes', mes).maybeSingle();
     if (!vm.error && vm.data) v = { mes, e1: +vm.data.e1_neto, e2: +vm.data.e2_total, al: String(vm.data.ts).slice(0, 10), auto: true };
+    // Ventas desde Drive con el ingreso de Google de la jefa: baja solo los ventas_AAAA-MM-DD.xlsx que todavía no sumó
+    if (esJefa() && !(v && v.auto)) {
+      try {
+        const gq = await sb.from('cob_config').select('valor').eq('clave', 'GOOGLE_CLIENT_ID').maybeSingle(), gcid = (gq.data && gq.data.valor) || '';
+        if (gcid) {
+          const tok = await googleToken(gcid, false), H = { Authorization: 'Bearer ' + tok };
+          const q = encodeURIComponent(`'${CARPETA_VENTAS}' in parents and name contains 'ventas_${mes}' and trashed = false`);
+          const lr = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&pageSize=100&orderBy=name%20desc&fields=files(id,name)`, { headers: H });
+          if (!lr.ok) throw new Error('Drive ' + lr.status);
+          const lista = ((await lr.json()).files || []).map(f => ({ id: f.id, dia: (/ventas_(\d{4}-\d{2}-\d{2})\.xlsx$/.exec(f.name) || [])[1] })).filter(f => f.dia && f.dia.slice(0, 7) === mes);
+          const det = v && v.mes === mes && v.det ? Object.assign({}, v.det) : {};
+          const faltan = lista.filter(f => !det[f.dia]);
+          if (faltan.length) {
+            await cargarXLSX();
+            for (const f of faltan) {
+              const dr = await fetch(`https://www.googleapis.com/drive/v3/files/${f.id}?alt=media`, { headers: H });
+              if (!dr.ok) continue;
+              const wb = XLSX.read(await dr.arrayBuffer()), rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '' });
+              let e1 = 0, e2 = 0;
+              rows.forEach(r => { if (String(r.anulado).toUpperCase() === 'SI') return; const emp = String(r.idEmpresa);
+                if (emp === '1') e1 += Number(r.subtotalNeto) || 0; else if (emp === '2') e2 += Number(r.subtotalFinal) || 0; });
+              det[f.dia] = { e1: Math.round(e1), e2: Math.round(e2) };
+            }
+            const dias = Object.keys(det).sort();
+            if (dias.length) {
+              v = { mes, e1: dias.reduce((a, d) => a + det[d].e1, 0), e2: dias.reduce((a, d) => a + det[d].e2, 0), al: dias[dias.length - 1], dias: dias.length, det, por: 'Google Drive' };
+              await sb.from('cob_config').upsert({ clave: 'VENTAS_MES', valor: JSON.stringify(v) });
+            }
+          }
+        }
+      } catch (_) {}
+    }
     // Vencido = "Requiere gestión hoy": suma de lo vencido (solo importes positivos) de los clientes con deuda, igual que la pantalla de Chess
     const dd = await sb.from('cob_deuda').select('r').limit(5000);
     const todasF = (dd.data || []).map(x => x.r || {});
@@ -241,13 +289,7 @@ async function costoLogistico(lugar, tarj, M) {
     // Google Drive desde la app (sin scripts): la jefa entra una vez con su cuenta de Google y la app lee sola el Excel de logística
     const CARPETA_COSTO = '1oRWiIrleTPG8wEv7DyuOLvwUSkXqF3gW';
     let gcid = ''; try { const gq = await sb.from('cob_config').select('valor').eq('clave', 'GOOGLE_CLIENT_ID').maybeSingle(); gcid = (gq.data && gq.data.valor) || ''; } catch (_) {}
-    const gToken = (interactivo) => new Promise((ok, no) => {
-      const go = () => google.accounts.oauth2.initTokenClient({ client_id: gcid, scope: 'https://www.googleapis.com/auth/drive.readonly', prompt: interactivo ? '' : 'none',
-        callback: r => r.access_token ? ok(r.access_token) : no(new Error(r.error || 'sin permiso')), error_callback: e => no(new Error((e && e.type) || 'error'))
-      }).requestAccessToken();
-      if (window.google && google.accounts && google.accounts.oauth2) return go();
-      const sc = document.createElement('script'); sc.src = 'https://accounts.google.com/gsi/client'; sc.onload = go; sc.onerror = () => no(new Error('No pude cargar Google')); document.head.appendChild(sc);
-    });
+    const gToken = interactivo => googleToken(gcid, interactivo);
     const refrescarDrive = async (interactivo, tokYa) => {
       const tok = tokYa || await gToken(interactivo), H = { Authorization: 'Bearer ' + tok };
       const q = encodeURIComponent(`'${CARPETA_COSTO}' in parents and name contains 'presupuesto transporte' and trashed = false`);
