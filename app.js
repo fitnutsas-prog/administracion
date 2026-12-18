@@ -140,7 +140,10 @@ async function diasEnLaCalle(lugar, tarj, M) {
     // si el script de Drive ya subió las ventas del mes desde Chess, se usan esas (y no hace falta cargarlas a mano)
     const vm = await sb.from('ventas_mes').select('*').eq('mes', mes).maybeSingle();
     if (!vm.error && vm.data) v = { mes, e1: +vm.data.e1_neto, e2: +vm.data.e2_total, al: String(vm.data.ts).slice(0, 10), auto: true };
-    const f = (h.data || [])[0] && h.data[0].fecha, ven = (h.data || []).filter(r => r.fecha === f).reduce((a, r) => a + (+(r.x && r.x.vencido) || 0), 0);
+    // Vencido = "Requiere gestión hoy": suma de lo vencido (solo importes positivos) de los clientes con deuda, igual que la pantalla de Chess
+    const dd = await sb.from('cob_deuda').select('r').limit(5000);
+    const filasV = (dd.data || []).map(x => x.r || {}).filter(r => (+r.s || 0) > 0 && (+r.ve || 0) > 0);
+    const ven = filasV.reduce((a, r) => a + (+r.ve), 0), nCli = filasV.length;
     // Se eligen los Excel diarios del mes (ventas_AAAA-MM-DD.xlsx) y la app suma: empresa 1 neto sin IVA + empresa 2 con IVA
     const cargar = () => {
       const inp = el('input', { type: 'file', multiple: true, accept: '.xlsx,.xls', style: 'display:none' });
@@ -173,7 +176,7 @@ async function diasEnLaCalle(lugar, tarj, M) {
     } else {
       const dh = diasHabilesMes(hoy), venta = (+v.e1 || 0) + (+v.e2 || 0), prom = venta / Math.max(dh, 1);
       if (!prom || !ven) t = tarj('🚚', 'Días en la calle', '—', 'Faltan datos de ventas o de deuda vencida', '', 'inicio');
-      else { const dias = ven / prom; t = tarj('🚚', 'Días en la calle', dias.toLocaleString('es-AR', { maximumFractionDigits: 1 }), `vencido ${M(ven)} ÷ venta diaria ${M(prom)} (${dh} días hábiles) · ventas hasta el ${String(v.al).split('-').reverse().join('/')}${esJefa() && !v.auto ? ' · tocá para volver a cargar los Excel' : ''}${v.auto ? ' · desde Chess' : ''}`, dias > 30 ? 'mal' : 'bien', 'inicio'); }
+      else { const dias = ven / prom; t = tarj('🚚', 'Días en la calle', dias.toLocaleString('es-AR', { maximumFractionDigits: 1 }), `vencido ${M(ven)} (${nCli} clientes) ÷ venta diaria ${M(prom)} (${dh} días hábiles) · ventas hasta el ${String(v.al).split('-').reverse().join('/')}${esJefa() && !v.auto ? ' · tocá para volver a cargar los Excel' : ''}${v.auto ? ' · desde Chess' : ''}`, dias > 30 ? 'mal' : 'bien', 'inicio'); }
       t.onclick = esJefa() && !v.auto ? cargar : null;
     }
     poner(t);
