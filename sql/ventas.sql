@@ -32,3 +32,26 @@ begin
 end $$;
 revoke all on function public.ventas_subir(text, text, numeric, numeric, int, jsonb) from public;
 grant execute on function public.ventas_subir(text, text, numeric, numeric, int, jsonb) to anon, authenticated;
+
+-- Costo logístico del mes: lo deja el mismo script de Drive, leyendo el Excel "presupuesto transporte".
+create table if not exists public.costo_log (
+  mes text primary key,            -- 2026-12
+  costo numeric not null default 0,
+  nico numeric default 0, nati numeric default 0, extras numeric default 0, marcos numeric default 0,
+  ts timestamptz default now()
+);
+alter table public.costo_log enable row level security;
+drop policy if exists costo_log_r on public.costo_log;
+create policy costo_log_r on public.costo_log for select to authenticated
+  using (exists (select 1 from public.perfiles p where p.id = auth.uid() and p.rol in ('jefa','pasante')));
+
+create or replace function public.costo_subir(p_token text, p_mes text, p_costo numeric, p_nico numeric, p_nati numeric, p_extras numeric, p_marcos numeric) returns jsonb
+language plpgsql security definer set search_path = public as $$
+begin
+  if not exists (select 1 from ventas_secreto where token = p_token) then raise exception 'clave invalida'; end if;
+  insert into costo_log (mes, costo, nico, nati, extras, marcos, ts) values (p_mes, p_costo, p_nico, p_nati, p_extras, p_marcos, now())
+    on conflict (mes) do update set costo = excluded.costo, nico = excluded.nico, nati = excluded.nati, extras = excluded.extras, marcos = excluded.marcos, ts = now();
+  return jsonb_build_object('ok', true);
+end $$;
+revoke all on function public.costo_subir(text, text, numeric, numeric, numeric, numeric, numeric) from public;
+grant execute on function public.costo_subir(text, text, numeric, numeric, numeric, numeric, numeric) to anon, authenticated;
