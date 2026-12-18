@@ -187,6 +187,7 @@ async function diasEnLaCalle(lugar, tarj, M) {
 }
 // Costo logístico = (Nico Aliaga prorrateado + sus extras + Nati y Leo + Extras + Marcos) / ventas del mes (las mismas de Días en la calle).
 // Se calcula igual que la hoja Totales del Excel "presupuesto transporte" (esa hoja no trae los resultados guardados, por eso la app los recalcula).
+const cargarXLSX = async () => { if (!window.XLSX) await new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'; sc.onload = ok; sc.onerror = () => no(new Error('No pude cargar el lector de Excel')); document.head.appendChild(sc); }); };
 function costoLogCalc(wb, hoy) {
   const S = n => { if (!wb.Sheets[n]) throw new Error('Falta la hoja ' + n); return XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, defval: '', raw: true, range: 0 }); };
   const num = x => typeof x === 'number' ? x : (parseFloat(x) || 0);
@@ -218,6 +219,25 @@ async function costoLogistico(lugar, tarj, M) {
     const vm = await sb.from('ventas_mes').select('*').eq('mes', mes).maybeSingle();
     if (!vm.error && vm.data) v = { mes, e1: +vm.data.e1_neto, e2: +vm.data.e2_total };
     // si el script de Drive ya subió el costo del mes, se usa ese (sin cargar nada a mano)
+    // el puente de Drive sube el Excel de logística cada vez que cambia: la app lo lee sola (y guarda el resultado para no recalcularlo)
+    let delPuente = false;
+    try {
+      const ar = await sb.from('cob_archivos').select('id,nombre').eq('tipo', 'costo').order('id', { ascending: false }).limit(1);
+      const a0 = !ar.error && ar.data && ar.data[0];
+      if (a0) {
+        if (c && c.mes === mes && c.arch === a0.id) delPuente = true;
+        else {
+          const bb = await sb.from('cob_archivos').select('b64').eq('id', a0.id).single();
+          if (!bb.error) {
+            await cargarXLSX();
+            const r = costoLogCalc(XLSX.read(bb.data.b64, { type: 'base64' }), hoy);
+            c = { mes, costo: Math.round(r.costo), nico: Math.round(r.nico), nati: Math.round(r.nati), extras: Math.round(r.extras), marcos: Math.round(r.marcos), fecha: String(a0.nombre).split('|')[1] ? String(a0.nombre).split('|')[1].slice(0, 10) : iso(hoy), arch: a0.id, por: 'Drive' };
+            delPuente = true;
+            if (esJefa()) await sb.from('cob_config').upsert({ clave: 'COSTO_LOG', valor: JSON.stringify(c) });
+          }
+        }
+      }
+    } catch (_) {}
     const cl = await sb.from('costo_log').select('*').eq('mes', mes).maybeSingle(), auto = !cl.error && cl.data;
     if (auto) c = { mes, costo: +cl.data.costo, fecha: String(cl.data.ts).slice(0, 10) };
     const cargar = () => {
@@ -239,9 +259,9 @@ async function costoLogistico(lugar, tarj, M) {
     else if (!v || v.mes !== mes || !((+v.e1 || 0) + (+v.e2 || 0))) { t = tarj('🚛', 'Costo logístico', '—', 'Falta cargar las ventas del mes (tarjeta Días en la calle)', '', 'inicio'); }
     else {
       const venta = (+v.e1 || 0) + (+v.e2 || 0), pct = c.costo / venta * 100;
-      t = tarj('🚛', 'Costo logístico', pct.toLocaleString('es-AR', { maximumFractionDigits: 2 }) + '%', `costo ${M(c.costo)} ÷ ventas ${M(venta)} · Excel del ${String(c.fecha).split('-').reverse().join('/')}${esJefa() && !auto ? ' · tocá para volver a cargarlo' : ''}`, '', 'inicio');
+      t = tarj('🚛', 'Costo logístico', pct.toLocaleString('es-AR', { maximumFractionDigits: 2 }) + '%', `costo ${M(c.costo)} ÷ ventas ${M(venta)} · Excel del ${String(c.fecha).split('-').reverse().join('/')}${esJefa() && !auto && !delPuente ? ' · tocá para volver a cargarlo' : ''}`, '', 'inicio');
     }
-    t.onclick = esJefa() && !auto ? cargar : null;
+    t.onclick = esJefa() && !auto && !delPuente ? cargar : null;
     poner(t);
   } catch (_) { poner(tarj('🚛', 'Costo logístico', '—', 'No pude calcularlo', '', 'inicio')); }
 }
