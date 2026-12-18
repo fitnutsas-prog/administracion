@@ -18,3 +18,10 @@ Precios y stock, modo directo: si en la pantalla se cargan usuario y clave de la
 
 ## Calendario de Juan
 Se cargan solas (la primera vez que la jefa lo abre) las tareas que traía el script viejo: rutina 1 a 7, tareas fijas de cada día de la semana y cierre de mes (último día hábil), más la lista "si sobra tiempo". Abajo hay un mes completo lunes a viernes. El cartel de novedades y objetivo del mes usa la tabla `cal_aviso` (sql/calendario.sql, la crea Victoria en Supabase); lo edita solo la jefa.
+
+## Indicadores del Inicio (no cambiar salvo que Victoria lo pida)
+- **Cuentas corrientes**: % que subió o bajó en 24 horas, de un mediodía al siguiente.
+- **Días en la calle** = deuda ÷ venta diaria promedio.
+  - Deuda: es el "Requiere gestión hoy" de Chess, o sea la suma del Saldo de los clientes con Prioridad 1 del Excel por_prioridad (no la columna Vencido). La app guarda la prioridad en cada fila de `cob_deuda` (`pr`).
+  - Venta diaria: ventas netas sin IVA de la empresa 1 más ventas de la empresa 2 (DEMO) con IVA, sin anuladas, dividido los días hábiles del mes (lunes a viernes, contando hoy, sin descontar feriados). Las ventas se cargan tocando la tarjeta con los archivos ventas_AAAA-MM-DD.xlsx.
+- El tercer indicador está por definirse.
