@@ -125,6 +125,8 @@ async function cargar(forzar){
   if (cargando) return;
   // datos de hace menos de 10 minutos: no se vuelve a consultar (Chess limita la cantidad de consultas y responde 429)
   if (!forzar && D && Date.now() - tFresco < 600000) { render(); return; }
+  // se muestra al instante lo último guardado en este navegador y se actualiza por detrás (así no hay que esperar al script)
+  if (!D) { const u0 = leerUlt(); if (u0 && u0.d) D = u0.d; }
   cargando = true; error = ''; render();
   const cred = credGuardada();
   try {
