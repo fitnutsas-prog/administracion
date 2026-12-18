@@ -332,7 +332,62 @@ async function traerMati(tipo, obj){
   for (let i = 0; i < cambios.length; i += 200) chk(await sb.from('mati_gest').upsert(cambios.slice(i, i + 200)));
   if (cambios.length) await log('Clientes de Mati: ' + cambios.length + (tipo === 'mati_com' ? ' comentarios' : ' decisiones') + ' traídos del script');
 }
+// ---------- Carga directa desde Drive con el ingreso de Google de la jefa (sin script) ----------
+const CARPETA_COB = '1gtXdWu3TkFT6IMyaAG5WV-5xIjpxH5aE';
+let _gTokC = null, _gTokCHasta = 0;
+function googleTokenC(cid, interactivo){
+  if (_gTokC && Date.now() < _gTokCHasta) return _gTokC;
+  const p = new Promise((ok, no) => {
+    const go = () => google.accounts.oauth2.initTokenClient({ client_id: cid, scope: 'https://www.googleapis.com/auth/drive.readonly', prompt: interactivo ? '' : 'none',
+      callback: r => r.access_token ? ok(r.access_token) : no(new Error(r.error || 'sin permiso')), error_callback: e => no(new Error((e && e.type) || 'error')) }).requestAccessToken();
+    if (window.google && google.accounts && google.accounts.oauth2) return go();
+    const sc = document.createElement('script'); sc.src = 'https://accounts.google.com/gsi/client'; sc.onload = go; sc.onerror = () => no(new Error('No pude cargar Google')); document.head.appendChild(sc);
+  });
+  _gTokC = p; _gTokCHasta = Date.now() + 50 * 60e3;
+  p.catch(() => { if (_gTokC === p) { _gTokC = null; _gTokCHasta = 0; } });
+  return p;
+}
+// Devuelve la lista de mensajes si pudo leer Drive, o null si todavía no está conectado (entonces se usa el puente).
+async function autoImportarGoogle(forzar, interactivo){
+  const c = await cfg(), cid = c.GOOGLE_CLIENT_ID;
+  if (!cid) return null;
+  let tok; try { tok = await googleTokenC(cid, !!interactivo); } catch (e) { return null; }
+  if (c.AUTO_LOCK && Date.now() - Date.parse(c.AUTO_LOCK) < 3 * 60e3) return [];
+  const H = { Authorization: 'Bearer ' + tok };
+  const q = encodeURIComponent("'" + CARPETA_COB + "' in parents and trashed = false");
+  const lr = await fetch('https://www.googleapis.com/drive/v3/files?q=' + q + '&pageSize=200&orderBy=modifiedTime%20desc&fields=files(id,name,modifiedTime)', { headers: H });
+  if (!lr.ok) { _gTokC = null; return null; }
+  const files = (await lr.json()).files || [];
+  const pat = { deuda: /por_prioridad/i, maestro: /plantillaClientesAR|^clientes_\d/i, asig: /^asignaciones\.json$/i, mati_com: /^comentarios-mati\.json$/i, mati_dec: /^decisiones-incob\.json$/i };
+  const esXlsx = t => t === 'deuda' || t === 'maestro';
+  const msgs = [];
+  await setCfg('AUTO_LOCK', new Date().toISOString());
+  try {
+    for (const tipo of ['asig', 'mati_com', 'mati_dec', 'maestro', 'deuda']) {
+      const f = files.find(x => pat[tipo].test(x.name) && !/comparacion|_tmp/i.test(x.name) && (!esXlsx(tipo) || /\.xlsx?$/i.test(x.name)));
+      if (!f) continue;
+      const clave = f.name + '|' + f.modifiedTime;
+      if (!forzar && c['AUTO_G_' + tipo] === clave) continue;
+      try {
+        const dr = await fetch('https://www.googleapis.com/drive/v3/files/' + f.id + '?alt=media', { headers: H });
+        if (!dr.ok) throw new Error('Drive ' + dr.status);
+        const buf = await dr.arrayBuffer();
+        if (tipo === 'asig') { const txt = new TextDecoder('utf-8').decode(buf); JSON.parse(txt); await setCfg('MSG_ASIG', txt); }
+        else if (tipo === 'mati_com' || tipo === 'mati_dec') await traerMati(tipo, JSON.parse(new TextDecoder('utf-8').decode(buf)));
+        else {
+          const file = new File([buf], f.name, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+          msgs.push(tipo === 'maestro' ? await importarMaestro(file) : await importarDeuda(file));
+          if (tipo === 'deuda') await setCfg('AUTO_DEUDA_NOMBRE', clave);
+          await log('Carga directa desde Drive: ' + f.name);
+        }
+        await setCfg('AUTO_G_' + tipo, clave);
+      } catch (err) { const t = 'No pude cargar ' + f.name + ': ' + (err.message || err); window.COB_AUTO_ERR = (window.COB_AUTO_ERR ? window.COB_AUTO_ERR + ' · ' : '') + t; await log('Carga desde Drive falló (' + f.name + '): ' + (err.message || err)); }
+    }
+  } finally { await setCfg('AUTO_LOCK', ''); }
+  return msgs;
+}
 async function autoImportar(){
+  { const g = await autoImportarGoogle(false, false); if (g) return g; }
   const r = await sb.from('cob_archivos').select('id,tipo,nombre').order('id', { ascending: false }).limit(25);
   if (r.error || !r.data || !r.data.length) return [];
   const c = await cfg();
@@ -375,6 +430,7 @@ async function autoImportar(){
 
 async function traerDeDrive(){
   window.COB_AUTO_ERR = '';
+  { const g = await autoImportarGoogle(true, true); if (g) { if (window.COB_AUTO_ERR) throw new Error(window.COB_AUTO_ERR); return (g.length ? g.join(' ') : 'Ya estaba al día.') + ' (leído directo de Drive).'; } }
   const r = await sb.from('cob_archivos').select('id,tipo,nombre').eq('tipo', 'deuda').order('id', { ascending: false }).limit(1);
   if (r.error) throw new Error(r.error.message);
   if (!r.data || !r.data.length) throw new Error('El puente todavía no subió ningún Excel de deuda a la base. Revisá que "Puente Cobranzas → app" esté corriendo en Drive.');
@@ -396,7 +452,7 @@ window.cobArrancar = async function(){
     QUIEN = p.nombre || p.usuario || session.user.email || '';
     if (p.rol === 'jefa') { try { await autoImportar(); } catch (e) { console.warn('auto', e); } }
     window.BOOT = await getData();
-    const sc = document.createElement('script'); sc.src = 'cob-app.js?v=66'; document.body.appendChild(sc);
+    const sc = document.createElement('script'); sc.src = 'cob-app.js?v=67'; document.body.appendChild(sc);
   } catch (e) { s.textContent = 'Error: ' + (e.message || e); s.classList.add('err'); }
 };
 })();
