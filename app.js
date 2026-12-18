@@ -217,6 +217,9 @@ async function costoLogistico(lugar, tarj, M) {
     let v = null, c = null; try { v = JSON.parse((cv.data && cv.data.valor) || 'null'); } catch (_) {} try { c = JSON.parse((cc.data && cc.data.valor) || 'null'); } catch (_) {}
     const vm = await sb.from('ventas_mes').select('*').eq('mes', mes).maybeSingle();
     if (!vm.error && vm.data) v = { mes, e1: +vm.data.e1_neto, e2: +vm.data.e2_total };
+    // si el script de Drive ya subió el costo del mes, se usa ese (sin cargar nada a mano)
+    const cl = await sb.from('costo_log').select('*').eq('mes', mes).maybeSingle(), auto = !cl.error && cl.data;
+    if (auto) c = { mes, costo: +cl.data.costo, fecha: String(cl.data.ts).slice(0, 10) };
     const cargar = () => {
       const inp = el('input', { type: 'file', accept: '.xlsx,.xls', style: 'display:none' });
       inp.onchange = async () => {
@@ -236,9 +239,9 @@ async function costoLogistico(lugar, tarj, M) {
     else if (!v || v.mes !== mes || !((+v.e1 || 0) + (+v.e2 || 0))) { t = tarj('🚛', 'Costo logístico', '—', 'Falta cargar las ventas del mes (tarjeta Días en la calle)', '', 'inicio'); }
     else {
       const venta = (+v.e1 || 0) + (+v.e2 || 0), pct = c.costo / venta * 100;
-      t = tarj('🚛', 'Costo logístico', pct.toLocaleString('es-AR', { maximumFractionDigits: 2 }) + '%', `costo ${M(c.costo)} ÷ ventas ${M(venta)} · Excel del ${String(c.fecha).split('-').reverse().join('/')}${esJefa() ? ' · tocá para volver a cargarlo' : ''}`, '', 'inicio');
+      t = tarj('🚛', 'Costo logístico', pct.toLocaleString('es-AR', { maximumFractionDigits: 2 }) + '%', `costo ${M(c.costo)} ÷ ventas ${M(venta)} · Excel del ${String(c.fecha).split('-').reverse().join('/')}${esJefa() && !auto ? ' · tocá para volver a cargarlo' : ''}`, '', 'inicio');
     }
-    t.onclick = esJefa() ? cargar : null;
+    t.onclick = esJefa() && !auto ? cargar : null;
     poner(t);
   } catch (_) { poner(tarj('🚛', 'Costo logístico', '—', 'No pude calcularlo', '', 'inicio')); }
 }
