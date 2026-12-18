@@ -186,7 +186,7 @@ function procesarDeuda(filas, maestro, antes, vend, c){
     rows.push(Object.assign({
       id, t, c: cod, n: String(r['Nombre']).trim(), v,
       s: Math.round(saldo * 100) / 100, ve: Math.round((Number(r['Vencido']) || 0) * 100) / 100,
-      d: Number(r['Antiguedad deuda']) || 0, pc: Math.round((Number(r['Pend. Conciliar']) || 0) * 100) / 100,
+      pr: Number(r['Prioridad']) || 0, d: Number(r['Antiguedad deuda']) || 0, pc: Math.round((Number(r['Pend. Conciliar']) || 0) * 100) / 100,
       ug, k: Number(r['Comprobantes']) || 0,
       sc: t === 'CL' ? ((porCod[String(cod)] || {}).sc || (prev && prev.sc) || '') : 'CONJUNTO'
     }, extra));
@@ -396,7 +396,7 @@ window.cobArrancar = async function(){
     QUIEN = p.nombre || p.usuario || session.user.email || '';
     if (p.rol === 'jefa') { try { await autoImportar(); } catch (e) { console.warn('auto', e); } }
     window.BOOT = await getData();
-    const sc = document.createElement('script'); sc.src = 'cob-app.js?v=60'; document.body.appendChild(sc);
+    const sc = document.createElement('script'); sc.src = 'cob-app.js?v=61'; document.body.appendChild(sc);
   } catch (e) { s.textContent = 'Error: ' + (e.message || e); s.classList.add('err'); }
 };
 })();
