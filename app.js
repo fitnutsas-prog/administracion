@@ -185,6 +185,63 @@ async function diasEnLaCalle(lugar, tarj, M) {
     poner(t);
   } catch (_) { poner(tarj('🚚', 'Días en la calle', '—', 'No pude calcularlo', '', 'inicio')); }
 }
+// Costo logístico = (Nico Aliaga prorrateado + sus extras + Nati y Leo + Extras + Marcos) / ventas del mes (las mismas de Días en la calle).
+// Se calcula igual que la hoja Totales del Excel "presupuesto transporte" (esa hoja no trae los resultados guardados, por eso la app los recalcula).
+function costoLogCalc(wb, hoy) {
+  const S = n => { if (!wb.Sheets[n]) throw new Error('Falta la hoja ' + n); return XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, defval: '', raw: true, range: 0 }); };
+  const num = x => typeof x === 'number' ? x : (parseFloat(x) || 0);
+  const P = S('Parametros'), pc = (r, c) => (P[r - 1] || [])[c - 1];
+  const fijo = num(pc(4, 2)), iva = num(pc(18, 2)) || 1.21, solo = num(pc(94, 2)), acomp = num(pc(95, 2));
+  const tasas = { 'CBA/CORDOBA': num(pc(11, 2)), INTERIOR: num(pc(12, 2)), MIXTO: num(pc(13, 2)) };
+  const fer = new Set(); for (let r = 65; r <= 83; r++) { const v = pc(r, 1); if (typeof v === 'number') fer.add(new Date(Math.round((v - 25569) * 86400e3)).toISOString().slice(0, 10)); }
+  const y = hoy.getFullYear(), m = hoy.getMonth(), ult = new Date(y, m + 1, 0).getDate();
+  let hTot = 0, hTr = 0;
+  for (let d = 1; d <= ult; d++) { const w = new Date(y, m, d).getDay(); if (w < 1 || w > 5 || fer.has(iso(new Date(y, m, d)))) continue; hTot++; if (d <= hoy.getDate()) hTr++; }
+  const suma = (filas, desde, hasta, f) => { let t = 0; for (let r = desde; r <= hasta; r++) { const x = filas[r - 1]; if (x) t += f(x); } return t; };
+  const nico = (hTot ? fijo / hTot * hTr : 0) + suma(S('Nico Aliaga'), 2, 151, x => num(x[7]));
+  const nati = suma(S('Nati y Leo'), 2, 64, x => { const t = tasas[String(x[4]).trim()]; return t ? (num(x[5]) + num(x[6])) / iva * t : 0; });
+  // En Extras el monto de varias filas es una fórmula (tarifa "sale solo" por zona y cantidad de PDVs) y no viene calculado; si el monto está vacío se recalcula así: se recalcula igual que en el Excel
+  const tarifa = x => { const fila = [45, 46, 47, 48, 49, 50, 51, 52, 53].map(r => P[r - 1] || []).find(f => String(f[0]).trim() === String(x[3]).trim()); const k = num(x[10]);
+    if (!fila || !x[3] || x[3] === 'Mixto' || x[10] === '') return 0;
+    return num(fila[k <= 4 ? (num(x[4]) / iva <= 3000000 ? 1 : 2) : k <= 10 ? 3 : k <= 20 ? 4 : 5]); };
+  let extras = 0; S('Extras').forEach((x, i) => { const r = i + 1; if (r >= 2 && r <= 93) extras += typeof x[5] === 'number' ? x[5] : tarifa(x); });
+  const M = S('Marcos');
+  const marcos = suma(M, 2, 60, x => (x[5] === 'Solo' ? solo : x[5] === 'Acompañado' ? acomp : 0) + Math.min(num(x[7]), 0) + Math.min(num(x[8]), 0)) + num((M[61] || [])[10]);
+  return { nico, nati, extras, marcos, costo: nico + nati + extras + marcos, hTot, hTr };
+}
+async function costoLogistico(lugar, tarj, M) {
+  const poner = n => lugar.replaceWith(n);
+  try {
+    const hoy = new Date(), mes = iso(hoy).slice(0, 7);
+    const [cv, cc] = await Promise.all([sb.from('cob_config').select('valor').eq('clave', 'VENTAS_MES').maybeSingle(), sb.from('cob_config').select('valor').eq('clave', 'COSTO_LOG').maybeSingle()]);
+    let v = null, c = null; try { v = JSON.parse((cv.data && cv.data.valor) || 'null'); } catch (_) {} try { c = JSON.parse((cc.data && cc.data.valor) || 'null'); } catch (_) {}
+    const vm = await sb.from('ventas_mes').select('*').eq('mes', mes).maybeSingle();
+    if (!vm.error && vm.data) v = { mes, e1: +vm.data.e1_neto, e2: +vm.data.e2_total };
+    const cargar = () => {
+      const inp = el('input', { type: 'file', accept: '.xlsx,.xls', style: 'display:none' });
+      inp.onchange = async () => {
+        const f = inp.files[0]; if (!f) return;
+        try {
+          if (!window.XLSX) await new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'; sc.onload = ok; sc.onerror = () => no(new Error('No pude cargar el lector de Excel')); document.head.appendChild(sc); });
+          const r = costoLogCalc(XLSX.read(await f.arrayBuffer()), hoy);
+          if (!confirm(`Costo logístico del mes: $ ${Math.round(r.costo).toLocaleString('es-AR')}\nNico Aliaga (prorrateado): $ ${Math.round(r.nico).toLocaleString('es-AR')}\nNati y Leo: $ ${Math.round(r.nati).toLocaleString('es-AR')}\nExtras: $ ${Math.round(r.extras).toLocaleString('es-AR')}\nMarcos: $ ${Math.round(r.marcos).toLocaleString('es-AR')}\n¿Guardar?`)) return;
+          const g = await sb.from('cob_config').upsert({ clave: 'COSTO_LOG', valor: JSON.stringify({ mes, costo: Math.round(r.costo), nico: Math.round(r.nico), nati: Math.round(r.nati), extras: Math.round(r.extras), marcos: Math.round(r.marcos), fecha: iso(hoy), por: perfil?.nombre || '' }) });
+          if (g.error) alert('No se pudo guardar: ' + g.error.message); else mostrar('inicio');
+        } catch (e) { alert('No pude leer el Excel: ' + (e.message || e)); }
+      };
+      document.body.appendChild(inp); inp.click(); setTimeout(() => inp.remove(), 60000);
+    };
+    let t;
+    if (!c || c.mes !== mes) { t = tarj('🚛', 'Costo logístico', '—', 'Falta cargar el Excel "presupuesto transporte" del mes' + (esJefa() ? ' (tocá acá y elegilo)' : ''), '', 'inicio'); }
+    else if (!v || v.mes !== mes || !((+v.e1 || 0) + (+v.e2 || 0))) { t = tarj('🚛', 'Costo logístico', '—', 'Falta cargar las ventas del mes (tarjeta Días en la calle)', '', 'inicio'); }
+    else {
+      const venta = (+v.e1 || 0) + (+v.e2 || 0), pct = c.costo / venta * 100;
+      t = tarj('🚛', 'Costo logístico', pct.toLocaleString('es-AR', { maximumFractionDigits: 2 }) + '%', `costo ${M(c.costo)} ÷ ventas ${M(venta)} · Excel del ${String(c.fecha).split('-').reverse().join('/')}${esJefa() ? ' · tocá para volver a cargarlo' : ''}`, '', 'inicio');
+    }
+    t.onclick = esJefa() ? cargar : null;
+    poner(t);
+  } catch (_) { poner(tarj('🚛', 'Costo logístico', '—', 'No pude calcularlo', '', 'inicio')); }
+}
 async function indicadoresInicio(box) {
   const tarj = (icono, titulo, valor, sub, tono, id) => el('button', { class: 'ini-kpi ' + (tono || ''), onclick: () => mostrar(id) },
     el('span', { class: 'ik-t' }, icono + ' ' + titulo), el('b', { class: 'ik-v' }, valor), el('small', {}, sub));
@@ -215,6 +272,7 @@ async function indicadoresInicio(box) {
     } catch (_) { puesto(a, tarj('💰', 'Cuentas corrientes', '—', 'Todavía no hay datos de deuda', '', 'cobranzas')); }
   })();
   const dias = el('div', { class: 'ini-kpi vacio' }, el('small', {}, 'Cargando…')); box.insertBefore(dias, b); diasEnLaCalle(dias, tarj, M);
+  const cl = el('div', { class: 'ini-kpi vacio' }, el('small', {}, 'Cargando…')); box.insertBefore(cl, b); costoLogistico(cl, tarj, M);
   (async () => {
     try {
       const u = await sb.from('ped_control').select('fecha,d').order('fecha', { ascending: false }).limit(1);

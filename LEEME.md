@@ -25,3 +25,4 @@ Se cargan solas (la primera vez que la jefa lo abre) las tareas que traía el sc
   - Deuda: es el "Requiere gestión hoy" de Chess, o sea la suma del Saldo de los clientes con Prioridad 1 del Excel por_prioridad (no la columna Vencido). La app guarda la prioridad en cada fila de `cob_deuda` (`pr`).
   - Venta diaria: ventas netas sin IVA de la empresa 1 más ventas de la empresa 2 (DEMO) con IVA, sin anuladas, dividido los días hábiles del mes (lunes a viernes, contando hoy, sin descontar feriados). Las ventas se cargan tocando la tarjeta con los archivos ventas_AAAA-MM-DD.xlsx.
 - El tercer indicador está por definirse.
+- **Costo logístico** = (Nico Aliaga prorrateado por días hábiles + Nati y Leo + Extras + Marcos) ÷ las mismas ventas de Días en la calle. Se calcula igual que la hoja Totales del Excel "presupuesto transporte"; la jefa lo carga tocando la tarjeta y elige ese Excel (se guarda en `cob_config` clave `COSTO_LOG`).
