@@ -358,7 +358,7 @@ async function indicadoresInicio(box) {
       // antes de medir, trae el Excel de deuda más nuevo de Drive (una vez por visita)
       if (esJefa() && !window._deudaAlDia) {
         window._deudaAlDia = new Promise(ok => {
-          const fr = el('iframe', { src: 'cobranzas.html?v=73&solo=importar', style: 'display:none' });
+          const fr = el('iframe', { src: 'cobranzas.html?v=74&solo=importar', style: 'display:none' });
           const fin = () => { window.removeEventListener('message', on); fr.remove(); ok(); };
           const on = async e => {
             if (e.origin !== location.origin) return;
@@ -377,7 +377,7 @@ async function indicadoresInicio(box) {
       let log = []; try { log = JSON.parse((lg.data && lg.data.valor) || '[]'); } catch (_) {}
       const ar = new Date(Date.now() - 3 * 3600e3), y = ar.getUTCFullYear(), mo = ar.getUTCMonth(), dd = ar.getUTCDate();
       const mediodia = k => Date.UTC(y, mo, dd + k, 15); // 12:00 de Argentina = 15:00 UTC
-      const fin = Math.min(Date.now(), mediodia(0)), ini = mediodia(-1);
+      const fin = Date.now(), ini = mediodia(-1); // valor más reciente vs. mediodía de ayer
       const valorA = t => { // deuda total que había en ese momento
         const e = log.filter(x => Date.parse(x.t) <= t).pop(); if (e) return e;
         const dia = new Date(t - 3 * 3600e3).toISOString().slice(0, 10), k = f.filter(x => x <= dia).pop(); return k ? { s: por[k] } : null;
