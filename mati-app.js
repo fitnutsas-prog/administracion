@@ -35,7 +35,7 @@ async function todo(tabla){
 function cargarScript(src){ return new Promise((ok, mal) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => mal(new Error('No pude cargar ' + src)); document.head.appendChild(s); }); }
 async function conCOB(){
   if (!window.XLSX) await cargarScript('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');
-  if (!window.COB) await cargarScript('cob-datos.js?v=75');
+  if (!window.COB) await cargarScript('cob-datos.js?v=76');
   return window.COB;
 }
 const coord = r => { const lat = parseFloat(r && r.lat), lon = parseFloat(r && r.lon); return isFinite(lat) && isFinite(lon) && lat && lon ? { lat, lon } : null; };

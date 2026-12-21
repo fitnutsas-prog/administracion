@@ -152,6 +152,7 @@ async function diasEnLaCalle(lugar, tarj, M) {
   try {
     const hoy = new Date(), mes = iso(hoy).slice(0, 7);
     const [cf, h] = await Promise.all([sb.from('cob_config').select('valor').eq('clave', 'VENTAS_MES').maybeSingle(), sb.from('cob_hist').select('fecha,x').order('fecha', { ascending: false }).limit(60)]);
+    let driveErr = '', gcid = '';
     let v = null; try { v = JSON.parse((cf.data && cf.data.valor) || 'null'); } catch (_) {}
     // si el script de Drive ya subió las ventas del mes desde Chess, se usan esas (y no hace falta cargarlas a mano)
     const vm = await sb.from('ventas_mes').select('*').eq('mes', mes).maybeSingle();
@@ -159,7 +160,7 @@ async function diasEnLaCalle(lugar, tarj, M) {
     // Ventas desde Drive con el ingreso de Google de la jefa: baja solo los ventas_AAAA-MM-DD.xlsx que todavía no sumó
     if (esJefa() && !(v && v.auto)) {
       try {
-        const gq = await sb.from('cob_config').select('valor').eq('clave', 'GOOGLE_CLIENT_ID').maybeSingle(), gcid = (gq.data && gq.data.valor) || '';
+        const gq = await sb.from('cob_config').select('valor').eq('clave', 'GOOGLE_CLIENT_ID').maybeSingle(); gcid = (gq.data && gq.data.valor) || '';
         if (gcid) {
           const tok = await googleToken(gcid, false), H = { Authorization: 'Bearer ' + tok };
           const q = encodeURIComponent(`'${CARPETA_VENTAS}' in parents and name contains 'ventas_${mes}' and trashed = false`);
@@ -186,7 +187,7 @@ async function diasEnLaCalle(lugar, tarj, M) {
             }
           }
         }
-      } catch (_) {}
+      } catch (e) { driveErr = (e && e.message) || 'sin permiso de Google'; }
     }
     // Vencido = "Requiere gestión hoy": suma de lo vencido (solo importes positivos) de los clientes con deuda, igual que la pantalla de Chess
     const dd = await sb.from('cob_deuda').select('r').limit(5000);
@@ -229,6 +230,10 @@ async function diasEnLaCalle(lugar, tarj, M) {
       if (!prom || !ven) t = tarj('🚚', 'Días en la calle', '—', 'Faltan datos de ventas o de deuda vencida', '', 'inicio');
       else { const dias = ven / prom; t = tarj('🚚', 'Días en la calle', dias.toLocaleString('es-AR', { maximumFractionDigits: 1 }), `${conPr ? 'requiere gestión hoy' : 'vencido'} ${M(ven)} (${nCli} clientes) ÷ venta diaria ${M(prom)} (${dh} días hábiles) · ventas hasta el ${String(v.al).split('-').reverse().join('/')}${esJefa() && !v.auto ? ' · tocá para volver a cargar los Excel' : ''}${v.auto ? ' · desde Chess' : ''}`, dias > 30 ? 'mal' : 'bien', 'inicio'); }
       t.onclick = esJefa() && !v.auto ? cargar : null;
+      if (driveErr && esJefa()) { // no pudo leer Drive: lo dice y deja reconectar con un toque
+        const sm = t.querySelector('small'); if (sm) sm.textContent += ' · ⚠ no pude leer las ventas de Drive (' + driveErr + '): tocá acá para reconectar Google';
+        t.onclick = async () => { try { _gTok = null; await googleToken(gcid, true); mostrar('inicio'); } catch (e) { alert('Google no dejó conectar: ' + ((e && e.message) || e)); } };
+      }
     }
     poner(t);
   } catch (_) { poner(tarj('🚚', 'Días en la calle', '—', 'No pude calcularlo', '', 'inicio')); }
@@ -358,7 +363,7 @@ async function indicadoresInicio(box) {
       // antes de medir, trae el Excel de deuda más nuevo de Drive (una vez por visita)
       if (esJefa() && !window._deudaAlDia) {
         window._deudaAlDia = new Promise(ok => {
-          const fr = el('iframe', { src: 'cobranzas.html?v=75&solo=importar', style: 'display:none' });
+          const fr = el('iframe', { src: 'cobranzas.html?v=76&solo=importar', style: 'display:none' });
           const fin = () => { window.removeEventListener('message', on); fr.remove(); ok(); };
           const on = async e => {
             if (e.origin !== location.origin) return;
