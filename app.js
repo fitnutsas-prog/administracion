@@ -358,7 +358,7 @@ async function indicadoresInicio(box) {
       // antes de medir, trae el Excel de deuda más nuevo de Drive (una vez por visita)
       if (esJefa() && !window._deudaAlDia) {
         window._deudaAlDia = new Promise(ok => {
-          const fr = el('iframe', { src: 'cobranzas.html?v=74&solo=importar', style: 'display:none' });
+          const fr = el('iframe', { src: 'cobranzas.html?v=75&solo=importar', style: 'display:none' });
           const fin = () => { window.removeEventListener('message', on); fr.remove(); ok(); };
           const on = async e => {
             if (e.origin !== location.origin) return;
@@ -382,11 +382,16 @@ async function indicadoresInicio(box) {
         const e = log.filter(x => Date.parse(x.t) <= t).pop(); if (e) return e;
         const dia = new Date(t - 3 * 3600e3).toISOString().slice(0, 10), k = f.filter(x => x <= dia).pop(); return k ? { s: por[k] } : null;
       };
-      const aFin = valorA(fin), aIni = valorA(ini), usaP = !!(aFin && aFin.p != null && aIni && aIni.p != null), vFin = aFin == null ? null : (usaP ? aFin.p : aFin.s), vIni = aIni == null ? null : (usaP ? aIni.p : aIni.s), meta = (cf.data && +cf.data.valor) || 150e6;
+      // valor de hoy: directo de la deuda guardada (lo mismo que ve Cobranzas)
+      let aFin = valorA(fin); const dv = await sb.from('cob_deuda').select('r').limit(2000);
+      if (dv.data && dv.data.length) { const rs = dv.data.map(x => x.r || {}); aFin = { s: Math.round(rs.reduce((t, r) => t + (+r.s || 0), 0)), p: rs.some(r => r.pr > 0) ? Math.round(rs.filter(r => r.pr === 1 && r.s > 0).reduce((t, r) => t + (+r.s || 0), 0)) : undefined, t: new Date().toISOString() }; }
+      const aIni = valorA(ini), usaP = !!(aFin && aFin.p != null && aIni && aIni.p != null), vFin = aFin == null ? null : (usaP ? aFin.p : aFin.s), vIni = aIni == null ? null : (usaP ? aIni.p : aIni.s), meta = (cf.data && +cf.data.valor) || 150e6;
       if (vFin == null) throw 0;
       const pct = vIni ? (vFin - vIni) / vIni * 100 : null;
-      const tx = pct == null ? 'sin dato de ayer para comparar' : Math.abs(pct) < 0.05 ? 'sin cambios de mediodía a mediodía' : (pct < 0 ? 'bajaron' : 'subieron') + ' ' + M(vFin - vIni) + ' (de ' + M(vIni) + ') de mediodía a mediodía';
-      puesto(a, tarj('💰', 'Cuentas corrientes', pct == null ? M(vFin) : (pct > 0 ? '▲ ' : pct < 0 ? '▼ ' : '') + Math.abs(pct).toLocaleString('es-AR', { maximumFractionDigits: 1 }) + '%', tx + (usaP ? ' · requiere gestión hoy ' : ' · deuda total ') + M(vFin) + ' · Excel del ' + ((fc.data && fc.data.valor) || '?') + ' · meta ' + M(meta), pct == null ? '' : pct > 0.05 ? 'mal' : 'bien', 'cobranzas'));
+      const fh = t => { const q = new Date(Date.parse(t) - 3 * 3600e3); return q.toISOString().slice(8, 10) + '/' + q.toISOString().slice(5, 7) + (t.length > 10 ? ' ' + q.toISOString().slice(11, 16) : ''); };
+      const tIni = aIni ? (aIni.t ? fh(aIni.t) : 'cierre ' + f.filter(x => x <= new Date(ini - 3 * 3600e3).toISOString().slice(0, 10)).pop().split('-').reverse().slice(0, 2).join('/')) : '?';
+      const tx = pct == null ? 'sin dato de ayer para comparar' : Math.abs(pct) < 0.05 ? 'sin cambios' : (pct < 0 ? 'bajaron ' : 'subieron ') + M(vFin - vIni);
+      puesto(a, tarj('💰', 'Cuentas corrientes', pct == null ? M(vFin) : (pct > 0 ? '▲ ' : pct < 0 ? '▼ ' : '') + Math.abs(pct).toLocaleString('es-AR', { maximumFractionDigits: 1 }) + '%', tx + ' · ahora ' + M(vFin) + ' (Excel del ' + ((fc.data && fc.data.valor) || '?') + ') vs ' + M(vIni) + ' del ' + tIni + (usaP ? ' · requiere gestión hoy' : ' · deuda total') + ' · meta ' + M(meta), pct == null ? '' : pct > 0.05 ? 'mal' : 'bien', 'cobranzas'));
     } catch (_) { puesto(a, tarj('💰', 'Cuentas corrientes', '—', 'Todavía no hay datos de deuda', '', 'cobranzas')); }
   })();
   const dias = el('div', { class: 'ini-kpi vacio' }, el('small', {}, 'Cargando…')); box.insertBefore(dias, b); diasEnLaCalle(dias, tarj, M);
