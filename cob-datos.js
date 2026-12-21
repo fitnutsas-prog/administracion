@@ -234,7 +234,7 @@ async function importarDeuda(file){
   // registro de la deuda total en cada importación (con la hora), para medir de mediodía a mediodía
   try {
     let lg = []; try { lg = JSON.parse(c.DEUDA_LOG || '[]'); } catch (_) {}
-    lg.push({ t: new Date().toISOString(), s: Math.round(res.rows.reduce((a, r) => a + r.s, 0)) });
+    lg.push({ t: new Date().toISOString(), s: Math.round(res.rows.reduce((a, r) => a + r.s, 0)), p: res.rows.some(r => r.pr > 0) ? Math.round(res.rows.filter(r => r.pr === 1 && r.s > 0).reduce((a, r) => a + r.s, 0)) : undefined });
     await setCfg('DEUDA_LOG', JSON.stringify(lg.slice(-80)));
   } catch (e) { console.warn('DEUDA_LOG', e); }
   const nNuevos = res.rows.filter(r => r.alta === fIso && hayAntes).length;
@@ -452,7 +452,7 @@ window.cobArrancar = async function(){
     QUIEN = p.nombre || p.usuario || session.user.email || '';
     if (p.rol === 'jefa') { try { await autoImportar(); } catch (e) { console.warn('auto', e); } }
     window.BOOT = await getData();
-    const sc = document.createElement('script'); sc.src = 'cob-app.js?v=70'; document.body.appendChild(sc);
+    const sc = document.createElement('script'); sc.src = 'cob-app.js?v=71'; document.body.appendChild(sc);
   } catch (e) { s.textContent = 'Error: ' + (e.message || e); s.classList.add('err'); }
 };
 })();

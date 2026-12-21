@@ -364,14 +364,14 @@ async function indicadoresInicio(box) {
       const mediodia = k => Date.UTC(y, mo, dd + k, 15); // 12:00 de Argentina = 15:00 UTC
       const fin = Math.min(Date.now(), mediodia(0)), ini = mediodia(-1);
       const valorA = t => { // deuda total que había en ese momento
-        const e = log.filter(x => Date.parse(x.t) <= t).pop(); if (e) return e.s;
-        const dia = new Date(t - 3 * 3600e3).toISOString().slice(0, 10), k = f.filter(x => x <= dia).pop(); return k ? por[k] : null;
+        const e = log.filter(x => Date.parse(x.t) <= t).pop(); if (e) return e;
+        const dia = new Date(t - 3 * 3600e3).toISOString().slice(0, 10), k = f.filter(x => x <= dia).pop(); return k ? { s: por[k] } : null;
       };
-      const vFin = valorA(fin), vIni = valorA(ini), meta = (cf.data && +cf.data.valor) || 150e6;
+      const aFin = valorA(fin), aIni = valorA(ini), usaP = !!(aFin && aFin.p != null && aIni && aIni.p != null), vFin = aFin == null ? null : (usaP ? aFin.p : aFin.s), vIni = aIni == null ? null : (usaP ? aIni.p : aIni.s), meta = (cf.data && +cf.data.valor) || 150e6;
       if (vFin == null) throw 0;
       const pct = vIni ? (vFin - vIni) / vIni * 100 : null;
       const tx = pct == null ? 'sin dato de ayer para comparar' : Math.abs(pct) < 0.05 ? 'sin cambios de mediodía a mediodía' : (pct < 0 ? 'bajaron' : 'subieron') + ' ' + M(vFin - vIni) + ' (de ' + M(vIni) + ') de mediodía a mediodía';
-      puesto(a, tarj('💰', 'Cuentas corrientes', pct == null ? M(vFin) : (pct > 0 ? '▲ ' : pct < 0 ? '▼ ' : '') + Math.abs(pct).toLocaleString('es-AR', { maximumFractionDigits: 1 }) + '%', tx + ' · deuda ' + M(vFin) + ' · meta ' + M(meta), pct == null ? '' : pct > 0.05 ? 'mal' : 'bien', 'cobranzas'));
+      puesto(a, tarj('💰', 'Cuentas corrientes', pct == null ? M(vFin) : (pct > 0 ? '▲ ' : pct < 0 ? '▼ ' : '') + Math.abs(pct).toLocaleString('es-AR', { maximumFractionDigits: 1 }) + '%', tx + (usaP ? ' · requiere gestión hoy ' : ' · deuda total ') + M(vFin) + ' · meta ' + M(meta), pct == null ? '' : pct > 0.05 ? 'mal' : 'bien', 'cobranzas'));
     } catch (_) { puesto(a, tarj('💰', 'Cuentas corrientes', '—', 'Todavía no hay datos de deuda', '', 'cobranzas')); }
   })();
   const dias = el('div', { class: 'ini-kpi vacio' }, el('small', {}, 'Cargando…')); box.insertBefore(dias, b); diasEnLaCalle(dias, tarj, M);
