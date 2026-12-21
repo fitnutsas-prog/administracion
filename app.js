@@ -147,9 +147,47 @@ function googleToken(cid, interactivo) {
   return p;
 }
 const CARPETA_VENTAS = '1e5zb2Brmo4jV3-EDNshITUjcaopCB07-';
+// Trae a la base el Excel de deuda (y demás archivos) más nuevo de Drive. Una sola vez por visita, y solo abre la importación
+// si en Drive hay algo distinto de lo ya cargado (así el Inicio no espera cuando no hay novedades).
+function deudaAlDia() {
+  if (window._deudaAlDia || !esJefa()) return window._deudaAlDia || Promise.resolve();
+  const importar = () => new Promise(ok => {
+    const fr = el('iframe', { src: 'cobranzas.html?v=79&solo=importar', style: 'display:none' });
+    const fin = () => { window.removeEventListener('message', on); fr.remove(); ok(); };
+    const on = async e => {
+      if (e.origin !== location.origin) return;
+      if (e.data && e.data.cobListo) fin();
+      if (e.data && e.data.pedirToken) { try { const r = await sb.from('cob_config').select('valor').eq('clave', 'GOOGLE_CLIENT_ID').maybeSingle(); const t = await googleToken(r.data.valor, false); fr.contentWindow.postMessage({ cobToken: t }, location.origin); } catch (_) {} }
+    };
+    window.addEventListener('message', on); setTimeout(fin, 40000); document.body.append(fr);
+  });
+  window._deudaAlDia = (async () => {
+    try {
+      const cf = await sb.from('cob_config').select('clave,valor').in('clave', ['GOOGLE_CLIENT_ID', 'AUTO_G_deuda', 'AUTO_G_maestro', 'AUTO_G_asig', 'AUTO_G_mati_com', 'AUTO_G_mati_dec']);
+      const C = {}; (cf.data || []).forEach(x => C[x.clave] = x.valor);
+      if (!C.GOOGLE_CLIENT_ID) return;
+      const tok = await googleToken(C.GOOGLE_CLIENT_ID, false);
+      const q = encodeURIComponent("'1gtXdWu3TkFT6IMyaAG5WV-5xIjpxH5aE' in parents and trashed = false");
+      const lr = await fetch('https://www.googleapis.com/drive/v3/files?q=' + q + '&pageSize=200&orderBy=modifiedTime%20desc&fields=files(id,name,modifiedTime)', { headers: { Authorization: 'Bearer ' + tok } });
+      if (!lr.ok) throw new Error('Drive ' + lr.status);
+      const files = (await lr.json()).files || [];
+      const pat = { deuda: /por_prioridad/i, maestro: /plantillaClientesAR|^clientes_\d/i, asig: /^asignaciones\.json$/i, mati_com: /^comentarios-mati\.json$/i, mati_dec: /^decisiones-incob\.json$/i };
+      const hayNuevo = Object.keys(pat).some(t => { const f = files.find(x => pat[t].test(x.name) && !/comparacion|_tmp/i.test(x.name) && (t !== 'deuda' && t !== 'maestro' || /\.xlsx?$/i.test(x.name))); return f && C['AUTO_G_' + t] !== f.name + '|' + f.modifiedTime; });
+      if (!hayNuevo) return;
+    } catch (_) { /* si no se pudo mirar, se intenta importar igual */ }
+    await importar();
+  })();
+  return window._deudaAlDia;
+}
+// Filas de deuda guardadas (se leen una sola vez cada 30 s aunque las pidan varios indicadores)
+function filasDeuda() {
+  if (!window._filasDeuda || Date.now() - window._filasDeuda.t > 30000) window._filasDeuda = { t: Date.now(), p: sb.from('cob_deuda').select('r').limit(5000).then(r => (r.data || []).map(x => x.r || {})) };
+  return window._filasDeuda.p;
+}
 async function diasEnLaCalle(lugar, tarj, M) {
   const poner = n => lugar.replaceWith(n);
   try {
+    deudaAlDia(); // arranca ya, en paralelo con la lectura de ventas
     const hoy = new Date(), mes = iso(hoy).slice(0, 7);
     const [cf, h] = await Promise.all([sb.from('cob_config').select('valor').eq('clave', 'VENTAS_MES').maybeSingle(), sb.from('cob_hist').select('fecha,x').order('fecha', { ascending: false }).limit(60)]);
     let driveErr = '', gcid = '';
@@ -191,8 +229,8 @@ async function diasEnLaCalle(lugar, tarj, M) {
       } catch (e) { driveErr = (e && e.message) || 'sin permiso de Google'; }
     }
     // Vencido = "Requiere gestión hoy": suma de lo vencido (solo importes positivos) de los clientes con deuda, igual que la pantalla de Chess
-    const dd = await sb.from('cob_deuda').select('r').limit(5000);
-    const todasF = (dd.data || []).map(x => x.r || {});
+    await deudaAlDia();
+    const todasF = await filasDeuda();
     const conPr = todasF.some(r => +r.pr > 0);
     // igual que Chess "Requiere gestión hoy": saldo de los clientes con prioridad 1 (si el Excel trae la columna)
     const filasV = conPr ? todasF.filter(r => +r.pr === 1 && (+r.s || 0) > 0) : todasF.filter(r => (+r.s || 0) > 0 && (+r.ve || 0) > 0);
@@ -361,20 +399,7 @@ async function indicadoresInicio(box) {
   (async () => {
     try {
       // Cuentas corrientes: % que subieron o bajaron en 24 horas, del mediodía de ayer al mediodía de hoy (hora de Argentina)
-      // antes de medir, trae el Excel de deuda más nuevo de Drive (una vez por visita)
-      if (esJefa() && !window._deudaAlDia) {
-        window._deudaAlDia = new Promise(ok => {
-          const fr = el('iframe', { src: 'cobranzas.html?v=78&solo=importar', style: 'display:none' });
-          const fin = () => { window.removeEventListener('message', on); fr.remove(); ok(); };
-          const on = async e => {
-            if (e.origin !== location.origin) return;
-            if (e.data && e.data.cobListo) fin();
-            if (e.data && e.data.pedirToken) { try { const r = await sb.from('cob_config').select('valor').eq('clave', 'GOOGLE_CLIENT_ID').maybeSingle(); const t = await googleToken(r.data.valor, false); fr.contentWindow.postMessage({ cobToken: t }, location.origin); } catch (_) {} }
-          };
-          window.addEventListener('message', on); setTimeout(fin, 40000); document.body.append(fr);
-        });
-      }
-      if (window._deudaAlDia) await window._deudaAlDia;
+      await deudaAlDia();
       const d = new Date(); d.setDate(d.getDate() - 45);
       const fc = await sb.from('cob_config').select('valor').eq('clave', 'FECHA_CORTE').maybeSingle();
       const [h, cf, lg] = await Promise.all([sb.from('cob_hist').select('fecha,x').gte('fecha', iso(d)).order('fecha'), sb.from('cob_config').select('valor').eq('clave', 'META_TOTAL').maybeSingle(), sb.from('cob_config').select('valor').eq('clave', 'DEUDA_LOG').maybeSingle()]);
@@ -389,8 +414,8 @@ async function indicadoresInicio(box) {
         const dia = new Date(t - 3 * 3600e3).toISOString().slice(0, 10), k = f.filter(x => x <= dia).pop(); return k ? { s: por[k] } : null;
       };
       // valor de hoy: directo de la deuda guardada (lo mismo que ve Cobranzas)
-      let aFin = valorA(fin); const dv = await sb.from('cob_deuda').select('r').limit(2000);
-      if (dv.data && dv.data.length) { const rs = dv.data.map(x => x.r || {}); aFin = { s: Math.round(rs.reduce((t, r) => t + (+r.s || 0), 0)), p: rs.some(r => r.pr > 0) ? Math.round(rs.filter(r => r.pr === 1 && r.s > 0).reduce((t, r) => t + (+r.s || 0), 0)) : undefined, t: new Date().toISOString() }; }
+      let aFin = valorA(fin); const rs = await filasDeuda();
+      if (rs.length) { aFin = { s: Math.round(rs.reduce((t, r) => t + (+r.s || 0), 0)), p: rs.some(r => r.pr > 0) ? Math.round(rs.filter(r => r.pr === 1 && r.s > 0).reduce((t, r) => t + (+r.s || 0), 0)) : undefined, t: new Date().toISOString() }; }
       const aIni = valorA(ini), usaP = !!(aFin && aFin.p != null && aIni && aIni.p != null), vFin = aFin == null ? null : (usaP ? aFin.p : aFin.s), vIni = aIni == null ? null : (usaP ? aIni.p : aIni.s), meta = (cf.data && +cf.data.valor) || 150e6;
       if (vFin == null) throw 0;
       const pct = vIni ? (vFin - vIni) / vIni * 100 : null;
