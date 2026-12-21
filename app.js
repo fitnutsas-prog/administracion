@@ -355,6 +355,16 @@ async function indicadoresInicio(box) {
   (async () => {
     try {
       // Cuentas corrientes: % que subieron o bajaron en 24 horas, del mediodía de ayer al mediodía de hoy (hora de Argentina)
+      // antes de medir, trae el Excel de deuda más nuevo de Drive (una vez por visita)
+      if (esJefa() && !window._deudaAlDia) {
+        window._deudaAlDia = new Promise(ok => {
+          const fr = el('iframe', { src: 'cobranzas.html?v=72&solo=importar', style: 'display:none' });
+          const fin = () => { window.removeEventListener('message', on); fr.remove(); ok(); };
+          const on = e => { if (e.data && e.data.cobListo) fin(); };
+          window.addEventListener('message', on); setTimeout(fin, 40000); document.body.append(fr);
+        });
+      }
+      if (window._deudaAlDia) await window._deudaAlDia;
       const d = new Date(); d.setDate(d.getDate() - 45);
       const [h, cf, lg] = await Promise.all([sb.from('cob_hist').select('fecha,x').gte('fecha', iso(d)).order('fecha'), sb.from('cob_config').select('valor').eq('clave', 'META_TOTAL').maybeSingle(), sb.from('cob_config').select('valor').eq('clave', 'DEUDA_LOG').maybeSingle()]);
       const por = {}; (h.data || []).forEach(r => { por[r.fecha] = (por[r.fecha] || 0) + (+(r.x && r.x.total) || 0); });
