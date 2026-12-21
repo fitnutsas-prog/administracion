@@ -163,8 +163,8 @@ async function diasEnLaCalle(lugar, tarj, M) {
         const gq = await sb.from('cob_config').select('valor').eq('clave', 'GOOGLE_CLIENT_ID').maybeSingle(); gcid = (gq.data && gq.data.valor) || '';
         if (gcid) {
           const tok = await googleToken(gcid, false), H = { Authorization: 'Bearer ' + tok };
-          const q = encodeURIComponent(`'${CARPETA_VENTAS}' in parents and name contains 'ventas_${mes}' and trashed = false`);
-          const lr = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&pageSize=100&orderBy=name%20desc&fields=files(id,name)`, { headers: H });
+          const q = encodeURIComponent(`'${CARPETA_VENTAS}' in parents and trashed = false`);
+          const lr = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&pageSize=200&orderBy=name%20desc&fields=files(id,name)`, { headers: H });
           if (!lr.ok) throw new Error('Drive ' + lr.status);
           const lista = ((await lr.json()).files || []).map(f => ({ id: f.id, dia: (/ventas_(\d{4}-\d{2}-\d{2})\.xlsx$/.exec(f.name) || [])[1] })).filter(f => f.dia && f.dia.slice(0, 7) === mes);
           const det = v && v.mes === mes && v.det ? Object.assign({}, v.det) : {};
@@ -363,7 +363,7 @@ async function indicadoresInicio(box) {
       // antes de medir, trae el Excel de deuda más nuevo de Drive (una vez por visita)
       if (esJefa() && !window._deudaAlDia) {
         window._deudaAlDia = new Promise(ok => {
-          const fr = el('iframe', { src: 'cobranzas.html?v=76&solo=importar', style: 'display:none' });
+          const fr = el('iframe', { src: 'cobranzas.html?v=77&solo=importar', style: 'display:none' });
           const fin = () => { window.removeEventListener('message', on); fr.remove(); ok(); };
           const on = async e => {
             if (e.origin !== location.origin) return;
