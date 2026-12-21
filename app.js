@@ -161,6 +161,7 @@ async function diasEnLaCalle(lugar, tarj, M) {
     if (esJefa() && !(v && v.auto)) {
       try {
         const gq = await sb.from('cob_config').select('valor').eq('clave', 'GOOGLE_CLIENT_ID').maybeSingle(); gcid = (gq.data && gq.data.valor) || '';
+        if (!gcid) driveErr = 'Google todavía no está conectado';
         if (gcid) {
           const tok = await googleToken(gcid, false), H = { Authorization: 'Bearer ' + tok };
           const q = encodeURIComponent(`'${CARPETA_VENTAS}' in parents and trashed = false`);
@@ -232,7 +233,7 @@ async function diasEnLaCalle(lugar, tarj, M) {
       t.onclick = esJefa() && !v.auto ? cargar : null;
       if (driveErr && esJefa()) { // no pudo leer Drive: lo dice y deja reconectar con un toque
         const sm = t.querySelector('small'); if (sm) sm.textContent += ' · ⚠ no pude leer las ventas de Drive (' + driveErr + '): tocá acá para reconectar Google';
-        t.onclick = async () => { try { _gTok = null; await googleToken(gcid, true); mostrar('inicio'); } catch (e) { alert('Google no dejó conectar: ' + ((e && e.message) || e)); } };
+        t.onclick = async () => { try { if (!gcid) { gcid = (prompt('Pegá el ID de cliente de Google (termina en .apps.googleusercontent.com):') || '').trim(); if (!gcid) return; } _gTok = null; await googleToken(gcid, true); await sb.from('cob_config').upsert({ clave: 'GOOGLE_CLIENT_ID', valor: gcid }); mostrar('inicio'); } catch (e) { alert('Google no dejó conectar: ' + ((e && e.message) || e)); } };
       }
     }
     poner(t);
@@ -363,7 +364,7 @@ async function indicadoresInicio(box) {
       // antes de medir, trae el Excel de deuda más nuevo de Drive (una vez por visita)
       if (esJefa() && !window._deudaAlDia) {
         window._deudaAlDia = new Promise(ok => {
-          const fr = el('iframe', { src: 'cobranzas.html?v=77&solo=importar', style: 'display:none' });
+          const fr = el('iframe', { src: 'cobranzas.html?v=78&solo=importar', style: 'display:none' });
           const fin = () => { window.removeEventListener('message', on); fr.remove(); ok(); };
           const on = async e => {
             if (e.origin !== location.origin) return;
