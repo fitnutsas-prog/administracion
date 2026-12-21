@@ -105,7 +105,7 @@ async function getDatos(){
   let d = null, dbRow = null;
   if (!sinBase && hist.length) { try { dbRow = chk(await sb.from('ped_control').select('fecha,d,r').eq('fecha', hist[0].fecha).maybeSingle()); } catch (e) { console.warn('ultimo control', e); } }
   let sd = null;
-  try { sd = await traerDrive(); } catch (_) { try { sd = await traerScript(); } catch (e) { if (!dbRow) aviso = 'No pude traer el último control (' + (e.message || e) + ').'; } }
+  try { sd = await traerDrive(); } catch (e) { if (!dbRow) aviso = 'No pude traer el último control de Drive (' + (e.message || e) + ').'; } // ya no se usa el script: si Drive no lo tiene, se muestra lo último guardado
   const sigS = sd ? resumen(sd).sig : null;
   const scriptMasNuevo = sd && (!dbRow || sd.fecha > dbRow.fecha || (sd.fecha === dbRow.fecha && !(dbRow.r && dbRow.r.fuente === 'tarea') && (!dbRow.r || dbRow.r.sig !== sigS)));
   if (scriptMasNuevo) {
