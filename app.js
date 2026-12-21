@@ -358,14 +358,19 @@ async function indicadoresInicio(box) {
       // antes de medir, trae el Excel de deuda más nuevo de Drive (una vez por visita)
       if (esJefa() && !window._deudaAlDia) {
         window._deudaAlDia = new Promise(ok => {
-          const fr = el('iframe', { src: 'cobranzas.html?v=72&solo=importar', style: 'display:none' });
+          const fr = el('iframe', { src: 'cobranzas.html?v=73&solo=importar', style: 'display:none' });
           const fin = () => { window.removeEventListener('message', on); fr.remove(); ok(); };
-          const on = e => { if (e.data && e.data.cobListo) fin(); };
+          const on = async e => {
+            if (e.origin !== location.origin) return;
+            if (e.data && e.data.cobListo) fin();
+            if (e.data && e.data.pedirToken) { try { const r = await sb.from('cob_config').select('valor').eq('clave', 'GOOGLE_CLIENT_ID').maybeSingle(); const t = await googleToken(r.data.valor, false); fr.contentWindow.postMessage({ cobToken: t }, location.origin); } catch (_) {} }
+          };
           window.addEventListener('message', on); setTimeout(fin, 40000); document.body.append(fr);
         });
       }
       if (window._deudaAlDia) await window._deudaAlDia;
       const d = new Date(); d.setDate(d.getDate() - 45);
+      const fc = await sb.from('cob_config').select('valor').eq('clave', 'FECHA_CORTE').maybeSingle();
       const [h, cf, lg] = await Promise.all([sb.from('cob_hist').select('fecha,x').gte('fecha', iso(d)).order('fecha'), sb.from('cob_config').select('valor').eq('clave', 'META_TOTAL').maybeSingle(), sb.from('cob_config').select('valor').eq('clave', 'DEUDA_LOG').maybeSingle()]);
       const por = {}; (h.data || []).forEach(r => { por[r.fecha] = (por[r.fecha] || 0) + (+(r.x && r.x.total) || 0); });
       const f = Object.keys(por).sort(); if (!f.length) throw 0;
@@ -381,7 +386,7 @@ async function indicadoresInicio(box) {
       if (vFin == null) throw 0;
       const pct = vIni ? (vFin - vIni) / vIni * 100 : null;
       const tx = pct == null ? 'sin dato de ayer para comparar' : Math.abs(pct) < 0.05 ? 'sin cambios de mediodía a mediodía' : (pct < 0 ? 'bajaron' : 'subieron') + ' ' + M(vFin - vIni) + ' (de ' + M(vIni) + ') de mediodía a mediodía';
-      puesto(a, tarj('💰', 'Cuentas corrientes', pct == null ? M(vFin) : (pct > 0 ? '▲ ' : pct < 0 ? '▼ ' : '') + Math.abs(pct).toLocaleString('es-AR', { maximumFractionDigits: 1 }) + '%', tx + (usaP ? ' · requiere gestión hoy ' : ' · deuda total ') + M(vFin) + ' · meta ' + M(meta), pct == null ? '' : pct > 0.05 ? 'mal' : 'bien', 'cobranzas'));
+      puesto(a, tarj('💰', 'Cuentas corrientes', pct == null ? M(vFin) : (pct > 0 ? '▲ ' : pct < 0 ? '▼ ' : '') + Math.abs(pct).toLocaleString('es-AR', { maximumFractionDigits: 1 }) + '%', tx + (usaP ? ' · requiere gestión hoy ' : ' · deuda total ') + M(vFin) + ' · Excel del ' + ((fc.data && fc.data.valor) || '?') + ' · meta ' + M(meta), pct == null ? '' : pct > 0.05 ? 'mal' : 'bien', 'cobranzas'));
     } catch (_) { puesto(a, tarj('💰', 'Cuentas corrientes', '—', 'Todavía no hay datos de deuda', '', 'cobranzas')); }
   })();
   const dias = el('div', { class: 'ini-kpi vacio' }, el('small', {}, 'Cargando…')); box.insertBefore(dias, b); diasEnLaCalle(dias, tarj, M);

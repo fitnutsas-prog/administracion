@@ -450,10 +450,13 @@ window.cobArrancar = async function(){
     const p = chk(await sb.from('perfiles').select('*').eq('id', session.user.id).maybeSingle());
     if (!p || !['jefa','pasante'].includes(p.rol)) { s.textContent = 'Sin acceso'; s.classList.add('err'); return; }
     QUIEN = p.nombre || p.usuario || session.user.email || '';
+    if (p.rol === 'jefa' && /solo=importar/.test(location.search)) { // el Inicio ya tiene permiso de Google: nos pasa su token
+      try { _gTokC = new Promise((ok, no) => { const on = e => { if (e.origin === location.origin && e.data && e.data.cobToken) { removeEventListener('message', on); ok(e.data.cobToken); } }; addEventListener('message', on); parent.postMessage({ pedirToken: true }, location.origin); setTimeout(() => no(new Error('sin token')), 15000); }); _gTokCHasta = Date.now() + 40 * 60e3; await _gTokC; } catch (_) { _gTokC = null; _gTokCHasta = 0; }
+    }
     if (p.rol === 'jefa') { try { await autoImportar(); } catch (e) { console.warn('auto', e); } }
     if (/solo=importar/.test(location.search)) { try { parent.postMessage({ cobListo: true }, location.origin); } catch (_) {} return; }
     window.BOOT = await getData();
-    const sc = document.createElement('script'); sc.src = 'cob-app.js?v=72'; document.body.appendChild(sc);
+    const sc = document.createElement('script'); sc.src = 'cob-app.js?v=73'; document.body.appendChild(sc);
   } catch (e) { s.textContent = 'Error: ' + (e.message || e); s.classList.add('err'); }
 };
 })();
