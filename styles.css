@@ -143,3 +143,15 @@ details.tarjeta summary{cursor:pointer;font-weight:600}
 .ag-ev b{font-size:12px;color:var(--suave)}.ag-ev small{color:var(--suave)}
 .ag-vacio{color:var(--suave);font-size:13px;margin:0}
 .ag-msg{display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:#fff;border:1px dashed var(--borde);border-radius:14px;padding:14px;color:var(--suave)}
+
+/* orden de indicadores y pagos pendientes */
+.ini-ind{margin:-6px 0 18px}
+.ini-gt-sm{margin:12px 0 8px}.ini-gt-sm h3{font-size:16px}
+.ini-ind .ini-kpis{margin:0 0 6px}
+.ini-dos{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;align-items:start}
+.ini-pagos{background:#fff;border:1px solid var(--borde);border-radius:14px;padding:12px 14px}
+.pg-tot{display:flex;gap:24px;flex-wrap:wrap;margin-bottom:8px}.pg-tot small{display:block;color:var(--suave);font-size:12px}.pg-tot b{font-size:24px}.pg-tot .mal b{color:var(--rojo)}
+.pg-sec{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--suave);margin:10px 0 4px}
+.pg-fila{display:grid;grid-template-columns:48px 1fr auto;gap:8px;padding:6px 0;border-bottom:1px solid var(--borde);font-size:14px}
+.pg-fila .pg-f{color:var(--suave)}.pg-fila.venc b,.pg-fila.venc .pg-f{color:var(--rojo)}
+.pg-pie{display:block;margin-top:8px;color:var(--suave)}

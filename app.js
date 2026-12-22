@@ -152,7 +152,7 @@ const CARPETA_VENTAS = '1e5zb2Brmo4jV3-EDNshITUjcaopCB07-';
 function deudaAlDia() {
   if (window._deudaAlDia || !esJefa()) return window._deudaAlDia || Promise.resolve();
   const importar = () => new Promise(ok => {
-    const fr = el('iframe', { src: 'cobranzas.html?v=82&solo=importar', style: 'display:none' });
+    const fr = el('iframe', { src: 'cobranzas.html?v=83&solo=importar', style: 'display:none' });
     const fin = () => { window.removeEventListener('message', on); fr.remove(); ok(); };
     const on = async e => {
       if (e.origin !== location.origin) return;
@@ -434,9 +434,12 @@ async function indicadoresInicio(box) {
   const tarj = (icono, titulo, valor, sub, tono, id) => el('button', { class: 'ini-kpi ' + (tono || ''), onclick: () => mostrar(id) },
     el('span', { class: 'ik-t' }, icono + ' ' + titulo), el('b', { class: 'ik-v' }, valor), el('small', {}, sub));
   const M = n => '$ ' + (Math.abs(n) / 1e6).toLocaleString('es-AR', { maximumFractionDigits: 1 }) + ' M';
-  const ph = () => { const e = el('div', { class: 'ini-kpi vacio' }, el('small', {}, 'Cargando…')); box.append(e); return e; };
+  const g1 = el('div', { class: 'ini-kpis' }), g2 = el('div', { class: 'ini-kpis' }), g3 = el('div', { class: 'ini-kpis' });
+  const tit = (t, sub) => el('div', { class: 'ini-gt ini-gt-sm' }, el('h3', {}, t), el('span', {}, sub));
+  box.append(tit('Cobranzas', 'deuda de clientes'), g1, tit('Ventas y márgenes', 'del mes, según la API de Chess'), g2, tit('Controles', 'pedidos trabados'), g3);
+  const ph = dest => { const e = el('div', { class: 'ini-kpi vacio' }, el('small', {}, 'Cargando…')); dest.append(e); return e; };
   const puesto = (e, nuevo) => e.replaceWith(nuevo);
-  const a = ph(), b = ph();
+  const a = ph(g1), b = ph(g3);
   (async () => {
     try {
       // Cuentas corrientes: % que subieron o bajaron en 24 horas, del mediodía de ayer al mediodía de hoy (hora de Argentina)
@@ -466,9 +469,9 @@ async function indicadoresInicio(box) {
       puesto(a, tarj('💰', 'Cuentas corrientes', pct == null ? M(vFin) : (pct > 0 ? '▲ ' : pct < 0 ? '▼ ' : '') + Math.abs(pct).toLocaleString('es-AR', { maximumFractionDigits: 1 }) + '%', tx + ' · ahora ' + M(vFin) + ' (Excel del ' + ((fc.data && fc.data.valor) || '?') + ') vs ' + M(vIni) + ' del ' + tIni + (usaP ? ' · requiere gestión hoy' : ' · deuda total') + ' · meta ' + M(meta), pct == null ? '' : pct > 0.05 ? 'mal' : 'bien', 'cobranzas'));
     } catch (_) { puesto(a, tarj('💰', 'Cuentas corrientes', '—', 'Todavía no hay datos de deuda', '', 'cobranzas')); }
   })();
-  const dias = el('div', { class: 'ini-kpi vacio' }, el('small', {}, 'Cargando…')); box.insertBefore(dias, b); diasEnLaCalle(dias, tarj, M);
-  const cl = el('div', { class: 'ini-kpi vacio' }, el('small', {}, 'Cargando…')); box.insertBefore(cl, b); costoLogistico(cl, tarj, M);
-  const nv = [0, 1, 2].map(() => { const e = el('div', { class: 'ini-kpi vacio' }, el('small', {}, 'Cargando…')); box.insertBefore(e, b); return e; }); indicadoresVentas(nv, tarj, M);
+  const dias = el('div', { class: 'ini-kpi vacio' }, el('small', {}, 'Cargando…')); g1.append(dias); diasEnLaCalle(dias, tarj, M);
+  const cl = el('div', { class: 'ini-kpi vacio' }, el('small', {}, 'Cargando…')); costoLogistico(cl, tarj, M);
+  const nv = [0, 1, 2].map(() => { const e = el('div', { class: 'ini-kpi vacio' }, el('small', {}, 'Cargando…')); g2.append(e); return e; }); g2.append(cl); indicadoresVentas(nv, tarj, M);
   (async () => {
     try {
       const u = await sb.from('ped_control').select('fecha,d').order('fecha', { ascending: false }).limit(1);
@@ -526,6 +529,31 @@ async function agendaGoogle(box) {
     })));
   } catch (e) { pintarMsg('No pude leer tu calendario (' + ((e && e.message) || e) + ').', el('button', { class: 'sec', onclick: conectar }, 'Reconectar')); }
 }
+// Pagos pendientes del mes (del flujo de caja: celdas azules). La tarea del flujo deja flujo-pendientes.json en la carpeta de Drive.
+async function pagosPendientes(box) {
+  const msg = t => box.replaceChildren(el('div', { class: 'ag-msg' }, el('span', {}, t)));
+  try {
+    const r = await sb.from('cob_config').select('valor').eq('clave', 'GOOGLE_CLIENT_ID').maybeSingle(), cid = r.data && r.data.valor;
+    if (!cid) return msg('Falta conectar Google (tocá la tarjeta Días en la calle).');
+    const tok = await googleToken(cid, false), H = { Authorization: 'Bearer ' + tok };
+    const q = encodeURIComponent("'1gtXdWu3TkFT6IMyaAG5WV-5xIjpxH5aE' in parents and name = 'flujo-pendientes.json' and trashed = false");
+    const lr = await fetch('https://www.googleapis.com/drive/v3/files?q=' + q + '&orderBy=modifiedTime%20desc&fields=files(id,modifiedTime)', { headers: H });
+    const f = lr.ok && ((await lr.json()).files || [])[0];
+    if (!f) return msg('Todavía no hay flujo de caja en Drive (flujo-pendientes.json).');
+    const d = await (await fetch('https://www.googleapis.com/drive/v3/files/' + f.id + '?alt=media', { headers: H })).json();
+    const hoy = iso(new Date()), M = n => (n < 0 ? '−' : '') + '$ ' + Math.abs(Math.round(n)).toLocaleString('es-AR');
+    const lista = (d.pendientes || []).filter(p => p.monto);
+    const venc = lista.filter(p => p.fecha < hoy), prox = lista.filter(p => p.fecha >= hoy), tot = x => x.reduce((a, p) => a + p.monto, 0);
+    const fa = p => p.fecha.split('-').reverse().slice(0, 2).join('/');
+    const fila = (p, cls) => el('div', { class: 'pg-fila ' + cls }, el('span', { class: 'pg-f' }, fa(p)), el('span', { class: 'pg-c', title: p.nota || '' }, p.concepto), el('b', {}, M(p.monto)));
+    const viejo = d.mes !== hoy.slice(0, 7);
+    box.replaceChildren(
+      el('div', { class: 'pg-tot' }, el('div', {}, el('small', {}, 'Pendiente en total'), el('b', {}, M(tot(lista)))), venc.length ? el('div', { class: 'mal' }, el('small', {}, 'Ya vencido, sin marcar pagado'), el('b', {}, M(tot(venc)))) : ''),
+      venc.length ? el('div', { class: 'pg-sec' }, 'Vencidos (fecha pasada)') : '', ...venc.map(p => fila(p, 'venc')),
+      el('div', { class: 'pg-sec' }, 'Por pagar'), ...(prox.length ? prox.map(p => fila(p, '')) : [el('p', { class: 'ag-vacio' }, 'No quedan pagos pendientes este mes.')]),
+      el('small', { class: 'pg-pie' }, (viejo ? '⚠ Es el flujo de ' + d.hoja + ', no del mes actual. ' : '') + 'Datos del flujo de caja del ' + String(d.generado || '').slice(0, 10).split('-').reverse().join('/') + '.'));
+  } catch (e) { msg('No pude leer el flujo de caja (' + ((e && e.message) || e) + ').'); }
+}
 function verInicio(c) {
   const hoy = new Date(), hora = hoy.getHours();
   const saludo = hora < 12 ? 'Buen día' : hora < 20 ? 'Buenas tardes' : 'Buenas noches';
@@ -533,11 +561,17 @@ function verInicio(c) {
   const fecha = hoy.toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' });
   const dispo = id => herramientas.find(x => x.id === id);
   const usados = new Set();
-  const kpis = el('div', { class: 'ini-kpis' });
+  const kpis = el('div', { class: 'ini-ind' });
   c.append(el('div', { class: 'ini-hero' },
     el('div', {}, el('h2', {}, `${saludo}${nombre ? ', ' + nombre : ''} 👋`), el('p', {}, fecha.charAt(0).toUpperCase() + fecha.slice(1))),
     el('button', { class: 'sec', onclick: () => mostrar('calendario') }, '📅 Ver las tareas de hoy')), kpis);
   indicadoresInicio(kpis);
+  if (esJefa()) {
+    const ag = el('div', { class: 'ini-agenda' }, el('small', {}, 'Cargando tu calendario…')), pg = el('div', { class: 'ini-pagos' }, el('small', {}, 'Cargando pagos…'));
+    c.append(el('section', { class: 'ini-grupo', style: '--gc:#a35f00' }, el('div', { class: 'ini-gt' }, el('h3', {}, 'Mi agenda y pagos'), el('span', {}, 'Google Calendar y pagos pendientes del mes')),
+      el('div', { class: 'ini-dos' }, el('div', {}, el('div', { class: 'ini-sub' }, '📅 Agenda (Google Calendar)'), ag), el('div', {}, el('div', { class: 'ini-sub' }, '💸 Pagos pendientes del mes'), pg))));
+    agendaGoogle(ag); pagosPendientes(pg);
+  }
   INICIO.forEach(g => {
     const items = g.items.filter(x => dispo(x.id));
     items.forEach(x => usados.add(x.id));
@@ -549,7 +583,6 @@ function verInicio(c) {
           el('span', { class: 'ini-ic' }, x.icono),
           el('span', { class: 'ini-tx' }, el('b', {}, x.nombre), el('small', {}, x.desc)),
           el('span', { class: 'ini-go' }, '→'))))));
-    if (g.titulo === 'Día a día') { const ag = el('div', { class: 'ini-agenda' }, el('small', {}, 'Cargando tu calendario…')), sec = c.lastChild; sec.append(el('div', { class: 'ini-sub' }, '📅 Mi agenda (Google Calendar)'), ag); if (esJefa()) agendaGoogle(ag); else ag.textContent = 'La agenda es solo para la jefa.'; }
   });
   const otras = herramientas.filter(h => !usados.has(h.id));
   if (otras.length) c.append(el('section', { class: 'ini-grupo', style: '--gc:#5b6780' },
