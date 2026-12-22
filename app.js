@@ -88,7 +88,7 @@ async function iniciar() {
 
 // ───────── menú ─────────
 // Cada herramienta de Apps Script se muestra tal cual (con sus colores y sus botones), dentro de la app.
-const MODULOS = { calendario: verCalendario, mensajes: verMensajesApp, mati: verMatiApp, pedidos: verPedidosApp, cobranzas: verCobranzasApp, precios: verPreciosApp };
+const MODULOS = { calendario: verCalendario, mensajes: verMensajesApp, mati: verMatiApp, pedidos: verPedidosApp, cobranzas: verCobranzasApp, precios: verPreciosApp, margen: (c) => verMargen(c) };
 function armarMenu() { /* sin barra de arriba: se navega desde el Inicio */ }
 function pintarMenu(id) {
   const nav = $('menu');
@@ -100,7 +100,7 @@ function mostrar(id) {
   vista = id;
   pintarMenu(id);
   const h = herramientas.find(x => x.id === id);
-  $('titulo').textContent = h ? h.nombre : ({ clave: 'Cambiar contraseña', usuarios: 'Usuarios y autorizaciones' }[id] || 'Inicio');
+  $('titulo').textContent = h ? h.nombre : ({ clave: 'Cambiar contraseña', usuarios: 'Usuarios y autorizaciones', margen: 'Margen bruto en detalle' }[id] || 'Inicio');
   const c = $('contenido'); c.replaceChildren();
   document.getElementById('app')?.classList.remove('ancho');
   if (id === 'inicio') return verInicio(c);
@@ -152,7 +152,7 @@ const CARPETA_VENTAS = '1e5zb2Brmo4jV3-EDNshITUjcaopCB07-';
 function deudaAlDia() {
   if (window._deudaAlDia || !esJefa()) return window._deudaAlDia || Promise.resolve();
   const importar = () => new Promise(ok => {
-    const fr = el('iframe', { src: 'cobranzas.html?v=80&solo=importar', style: 'display:none' });
+    const fr = el('iframe', { src: 'cobranzas.html?v=81&solo=importar', style: 'display:none' });
     const fin = () => { window.removeEventListener('message', on); fr.remove(); ok(); };
     const on = async e => {
       if (e.origin !== location.origin) return;
@@ -412,11 +412,19 @@ async function indicadoresVentas(lugares, tarj, M) {
     const mes = iso(new Date()).slice(0, 7), v = await ventasChess(mes);
     if (!v) throw 0;
     const f = String(v.al).split('-').reverse().slice(0, 2).join('/');
-    a.replaceWith(tarj('🎁', 'Bonificaciones y acciones', pct(v.bonif, v.bruto), `bonificado ${M(v.bonif)} de ${M(v.bruto)} vendido (a precio de lista) · de eso, acciones comerciales ${M(v.bonifAcc)} · ventas hasta el ${f}`, '', 'inicio'));
-    const tot = v.e1 + v.e2;
-    b.replaceWith(tarj('⚪', 'Blanco y demo', pct(v.e1, tot) + ' / ' + pct(v.e2, tot), `blanco ${M(v.e1)} sin IVA (${pct(v.e1, tot)}) · demo ${M(v.e2)} con IVA (${pct(v.e2, tot)}) · hasta el ${f}`, '', 'inicio'));
+    a.replaceWith(tarj('🎁', 'Bonificaciones y acciones', pct(v.bonif, v.bruto), `bonificado ${M(v.bonif)} de ${M(v.bruto)} vendido (a precio de lista) · de eso, acciones comerciales ${M(v.bonifAcc)} · ventas hasta el ${f}`, '', 'margen'));
+    const tot = v.e1 + v.e2, pb = tot ? v.e1 / tot : 0;
+    const split = el('button', { class: 'ini-kpi', onclick: () => mostrar('margen') },
+      el('span', { class: 'ik-t' }, '⚖️ Blanco y demo'),
+      el('div', { class: 'ik-split' },
+        el('div', { class: 'bl' }, el('small', {}, 'Blanco · FIT NUT'), el('b', {}, pct(v.e1, tot)), el('small', {}, M(v.e1) + ' sin IVA')),
+        el('div', { class: 'sep' }),
+        el('div', { class: 'de' }, el('small', {}, 'Demo'), el('b', {}, pct(v.e2, tot)), el('small', {}, M(v.e2) + ' con IVA'))),
+      el('div', { class: 'ik-barra' }, el('i', { style: `width:${(pb * 100).toFixed(1)}%;background:#2563eb` }), el('i', { style: `width:${((1 - pb) * 100).toFixed(1)}%;background:#d97706` })),
+      el('small', {}, `ventas del mes hasta el ${f} · tocá para ver el detalle`));
+    b.replaceWith(split);
     const mg = tot - v.costo;
-    c.replaceWith(tarj('📈', 'Margen bruto', pct(mg, tot), `ventas ${M(tot)} − costo de mercadería ${M(v.costo)} = ${M(mg)}` + (v.sinCosto > tot * 0.005 ? ` · ojo: ${M(v.sinCosto)} de combos sin costo cargado` : '') + ` · hasta el ${f}`, mg / tot < 0.1 ? 'mal' : 'bien', 'inicio'));
+    c.replaceWith(tarj('📈', 'Margen bruto', pct(mg, tot), `ventas ${M(tot)} − costo de mercadería ${M(v.costo)} = ${M(mg)}` + (v.sinCosto > tot * 0.005 ? ` · ojo: ${M(v.sinCosto)} de combos sin costo cargado` : '') + ` · hasta el ${f} · tocá para ver el detalle por producto`, mg / tot < 0.1 ? 'mal' : 'bien', 'margen'));
   } catch (_) {
     const sin = (e, t) => e.replaceWith(tarj('📊', t, '—', 'Falta correr el SQL de ventas de Chess (sql/chess-ventas.sql)', '', 'inicio'));
     sin(a, 'Bonificaciones y acciones'); sin(b, 'Blanco y demo'); sin(c, 'Margen bruto');
