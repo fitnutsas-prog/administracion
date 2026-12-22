@@ -153,7 +153,7 @@ const CARPETA_VENTAS = '1e5zb2Brmo4jV3-EDNshITUjcaopCB07-';
 function deudaAlDia() {
   if (window._deudaAlDia || !esJefa()) return window._deudaAlDia || Promise.resolve();
   const importar = () => new Promise(ok => {
-    const fr = el('iframe', { src: 'cobranzas.html?v=89&solo=importar', style: 'display:none' });
+    const fr = el('iframe', { src: 'cobranzas.html?v=90&solo=importar', style: 'display:none' });
     const fin = () => { window.removeEventListener('message', on); fr.remove(); ok(); };
     const on = async e => {
       if (e.origin !== location.origin) return;
@@ -513,6 +513,8 @@ async function agendaGoogle(box) {
   };
   const ya = await sb.from('cob_config').select('valor').eq('clave', 'CAL_EMBED').maybeSingle();
   if (ya.data && ya.data.valor && !window._calProbar) return incrustar(false);
+  // Sin tocar nada: si todavía no eligió, se usa el mail con el que entró a la app.
+  if (!window._calProbar) { try { const ss = await sb.auth.getSession(); const mail = ss?.data?.session?.user?.email; if (mail) { await sb.from('cob_config').upsert({ clave: 'CAL_EMBED', valor: mail }); return incrustar(false); } } catch (_) {} }
   window._calProbar = false;
   let tok; try { tok = await googleTokenCal(cid, false); } catch (_) { return pintarMsg('Conectá tu Google Calendar para ver tu agenda acá.', el('div', {}, el('button', { onclick: conectar }, '📅 Conectar mi calendario'), ' ', el('button', { class: 'sec', onclick: () => incrustar(true) }, 'Ver sin permisos (calendario incrustado)'))); }
   try {
