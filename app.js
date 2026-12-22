@@ -153,7 +153,7 @@ const CARPETA_VENTAS = '1e5zb2Brmo4jV3-EDNshITUjcaopCB07-';
 function deudaAlDia() {
   if (window._deudaAlDia || !esJefa()) return window._deudaAlDia || Promise.resolve();
   const importar = () => new Promise(ok => {
-    const fr = el('iframe', { src: 'cobranzas.html?v=88&solo=importar', style: 'display:none' });
+    const fr = el('iframe', { src: 'cobranzas.html?v=89&solo=importar', style: 'display:none' });
     const fin = () => { window.removeEventListener('message', on); fr.remove(); ok(); };
     const on = async e => {
       if (e.origin !== location.origin) return;
@@ -541,11 +541,10 @@ async function agendaGoogle(box) {
   } catch (e) { pintarMsg('No pude leer tu calendario (' + ((e && e.message) || e) + ').', el('button', { class: 'sec', onclick: conectar }, 'Reconectar')); }
 }
 // Pagos pendientes del mes (del flujo de caja: celdas azules). La tarea del flujo deja flujo-pendientes.json en la carpeta de Drive.
-async function pagosPendientes(box) {
-  const msg = t => box.replaceChildren(el('div', { class: 'ag-msg' }, el('span', {}, t)));
-  try {
+async function flujoDesdeDrive(box, msg) {
+  {
     const r = await sb.from('cob_config').select('valor').eq('clave', 'GOOGLE_CLIENT_ID').maybeSingle(), cid = r.data && r.data.valor;
-    if (!cid) return msg('Falta conectar Google (tocá la tarjeta Días en la calle).');
+    if (!cid) return void msg('Falta conectar Google (tocá la tarjeta Días en la calle).');
     let tok; try { tok = await googleToken(cid, false); } catch (_) {
       return box.replaceChildren(el('div', { class: 'ag-msg' }, el('span', {}, 'Para ver los pagos hay que dar permiso a Google una vez.'),
         el('button', { onclick: async () => { try { _gTok = null; await googleToken(cid, true); pagosPendientes(box); } catch (e) { msg('Google no dejó conectar (' + ((e && e.message) || e) + '). Probá de nuevo y fijate que el navegador no bloquee la ventana emergente.'); } } }, '🔑 Conectar Google Drive')));
@@ -554,8 +553,18 @@ async function pagosPendientes(box) {
     const q = encodeURIComponent("'1gtXdWu3TkFT6IMyaAG5WV-5xIjpxH5aE' in parents and name = 'flujo-pendientes.json' and trashed = false");
     const lr = await fetch('https://www.googleapis.com/drive/v3/files?q=' + q + '&orderBy=modifiedTime%20desc&fields=files(id,modifiedTime)', { headers: H });
     const f = lr.ok && ((await lr.json()).files || [])[0];
-    if (!f) return msg('Todavía no hay flujo de caja en Drive (flujo-pendientes.json).');
-    const d = await (await fetch('https://www.googleapis.com/drive/v3/files/' + f.id + '?alt=media', { headers: H })).json();
+    if (!f) return void msg('Todavía no hay flujo de caja en Drive (flujo-pendientes.json).');
+    return await (await fetch('https://www.googleapis.com/drive/v3/files/' + f.id + '?alt=media', { headers: H })).json();
+  }
+}
+async function pagosPendientes(box) {
+  const msg = t => box.replaceChildren(el('div', { class: 'ag-msg' }, el('span', {}, t)));
+  try {
+    let d = null;
+    const fs = await sb.from('cob_config').select('valor').eq('clave', 'FLUJO_PENDIENTES').maybeSingle();
+    if (fs.data && fs.data.valor) { try { d = JSON.parse(fs.data.valor); } catch (_) {} }
+    if (!d) d = await flujoDesdeDrive(box, msg);
+    if (!d) return;
     const hoy = iso(new Date()), M = n => (n < 0 ? '−' : '') + '$ ' + Math.abs(Math.round(n)).toLocaleString('es-AR');
     const lista = (d.pendientes || []).filter(p => p.monto);
     const venc = lista.filter(p => p.fecha < hoy), prox = lista.filter(p => p.fecha >= hoy), tot = x => x.reduce((a, p) => a + p.monto, 0);
