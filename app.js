@@ -88,7 +88,7 @@ async function iniciar() {
 
 // ───────── menú ─────────
 // Cada herramienta de Apps Script se muestra tal cual (con sus colores y sus botones), dentro de la app.
-const MODULOS = { calendario: verCalendario, mensajes: verMensajesApp, mati: verMatiApp, pedidos: verPedidosApp, cobranzas: verCobranzasApp, precios: verPreciosApp, margen: (c) => verMargen(c) };
+const MODULOS = { calendario: verCalendario, mensajes: verMensajesApp, mati: verMatiApp, pedidos: verPedidosApp, cobranzas: verCobranzasApp, precios: verPreciosApp, margen: (c) => verMargen(c), victoria: (c) => verVictoria(c) };
 function armarMenu() { /* sin barra de arriba: se navega desde el Inicio */ }
 function pintarMenu(id) {
   const nav = $('menu');
@@ -100,7 +100,7 @@ function mostrar(id) {
   vista = id;
   pintarMenu(id);
   const h = herramientas.find(x => x.id === id);
-  $('titulo').textContent = h ? h.nombre : ({ clave: 'Cambiar contraseña', usuarios: 'Usuarios y autorizaciones', margen: 'Margen bruto en detalle' }[id] || 'Inicio');
+  $('titulo').textContent = h ? h.nombre : ({ clave: 'Cambiar contraseña', usuarios: 'Usuarios y autorizaciones', margen: 'Margen bruto en detalle', victoria: 'Mi calendario' }[id] || 'Inicio');
   const c = $('contenido'); c.replaceChildren();
   document.getElementById('app')?.classList.remove('ancho');
   if (id === 'inicio') return verInicio(c);
@@ -152,7 +152,7 @@ const CARPETA_VENTAS = '1e5zb2Brmo4jV3-EDNshITUjcaopCB07-';
 function deudaAlDia() {
   if (window._deudaAlDia || !esJefa()) return window._deudaAlDia || Promise.resolve();
   const importar = () => new Promise(ok => {
-    const fr = el('iframe', { src: 'cobranzas.html?v=86&solo=importar', style: 'display:none' });
+    const fr = el('iframe', { src: 'cobranzas.html?v=87&solo=importar', style: 'display:none' });
     const fin = () => { window.removeEventListener('message', on); fr.remove(); ok(); };
     const on = async e => {
       if (e.origin !== location.origin) return;
@@ -578,13 +578,16 @@ function verInicio(c) {
   const kpis = el('div', { class: 'ini-ind' });
   c.append(el('div', { class: 'ini-hero' },
     el('div', {}, el('h2', {}, `${saludo}${nombre ? ', ' + nombre : ''} 👋`), el('p', {}, fecha.charAt(0).toUpperCase() + fecha.slice(1))),
-    el('button', { class: 'sec', onclick: () => mostrar('calendario') }, '📅 Ver las tareas de hoy')), kpis);
+    el('button', { class: 'sec', onclick: () => mostrar(esJefa() ? 'victoria' : 'calendario') }, esJefa() ? '📅 Mi calendario de hoy' : '📅 Ver las tareas de hoy')), kpis);
   indicadoresInicio(kpis);
   if (esJefa()) {
     const ag = el('div', { class: 'ini-agenda' }, el('small', {}, 'Cargando tu calendario…')), pg = el('div', { class: 'ini-pagos' }, el('small', {}, 'Cargando pagos…'));
     c.append(el('section', { class: 'ini-grupo', style: '--gc:#a35f00' }, el('div', { class: 'ini-gt' }, el('h3', {}, 'Mi agenda y pagos'), el('span', {}, 'Google Calendar y pagos pendientes del mes')),
       el('div', { class: 'ini-dos' }, el('div', {}, el('div', { class: 'ini-sub' }, '📅 Agenda (Google Calendar)'), ag), el('div', {}, el('div', { class: 'ini-sub' }, '💸 Pagos pendientes del mes'), pg))));
     agendaGoogle(ag); pagosPendientes(pg);
+    c.append(el('section', { class: 'ini-grupo', style: '--gc:#7a3b5c' }, el('div', { class: 'ini-gt' }, el('h3', {}, 'Mi calendario'), el('span', {}, 'Mi rutina, notas y tareas')),
+      el('div', { class: 'ini-cards' }, el('button', { class: 'ini-card', onclick: () => mostrar('victoria') },
+        el('span', { class: 'ini-ic' }, '🗓️'), el('span', { class: 'ini-tx' }, el('b', {}, 'Calendario de Victoria'), el('small', {}, 'Rutina diaria, semanal y de cierre de mes, con notas y reuniones.')), el('span', { class: 'ini-go' }, '→')))));
   }
   INICIO.forEach(g => {
     const items = g.items.filter(x => dispo(x.id));
