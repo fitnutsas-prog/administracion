@@ -11,7 +11,7 @@ const iso=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const sum=a=>a.reduce((s,x)=>s+x,0);
 const MESES=['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
-const CAMPOS=[['banco','$ en banco'],['fci','FCI'],['adelanto','Adelanto Nestlé'],['efectivo','Efectivo'],['cheques','Cheques / e-cheq'],['ctasctes','Cuentas corrientes (a cobrar) · vacío = la deuda de Chess'],['compras','Compras del mes con IVA · vacío = las facturas del flujo de caja'],['saldoIva','IVA · saldo técnico a favor anterior'],['libreDisp','IVA · libre disponibilidad anterior'],['retPerc','IVA · retenciones y percepciones sufridas']];
+const CAMPOS=[['banco','$ en banco'],['fci','FCI'],['adelanto','Adelanto Nestlé'],['efectivo','Efectivo'],['cheques','Cheques / e-cheq'],['ctasctes','Cuentas corrientes (a cobrar) · vacío = la deuda de Chess'],['compras','Compras del mes con IVA · vacío = las facturas del flujo de caja'],['saldoIva','IVA · saldo técnico a favor anterior'],['libreDisp','IVA · libre disponibilidad anterior'],['retPerc','IVA · retenciones y percepciones sufridas'],['iibbFavor','IIBB Córdoba · saldo a favor de la última DDJJ']];
 function num(s){s=String(s||'').trim();if(!s)return null;s=s.replace(/\$|\s/g,'').replace(/−/g,'-');if(/,\d{1,2}$/.test(s))s=s.replace(/\./g,'').replace(',','.');else s=s.replace(/[.,](?=\d{3}(\D|$))/g,'');const n=Number(s);return isFinite(n)?n:null}
 const row=(k,v,cls)=>`<div class="pj-row ${cls||''}"><span>${k}</span><b>${v}</b></div>`;
 
@@ -45,6 +45,7 @@ window.verProyeccion=async function(c){
     const acA=sum(cerr.map(d=>A[d]||0)),acB=sum(cerr.map(d=>B[d]||0)),pA0=cerr.length?acA+acA/cerr.length*rest:0,pB=cerr.length?acB+acB/cerr.length*rest:0;
     const aj=modo==='aj'&&calib&&rest>0,pA=aj?pA0*fAj:pA0;
     const kD=aj?calib.kDeb:1,kC=aj?calib.kCred:1,rate=aj?calib.rate:0.03;
+    const ci=bi=>{const F=bi*0.007*1.05;return F*1.5+39507},imp=(flujo&&flujo.impuestos)||[];
     const cFlujo=flujo&&flujo.compras?sum(flujo.compras.filter(x=>String(x.fecha).startsWith(mes)).map(x=>+x.monto||0)):0,compras=inp.compras!=null&&inp.compras!==''?+inp.compras:cFlujo;
     const deb=pA*IVA*kD,cred=compras/1.21*IVA*kC,si=+inp.saldoIva||0,ld=+inp.libreDisp||0,rp=+inp.retPerc||0;
     const st=deb-cred-si,iva=st>0?st-ld-rp:st,perc=pA*rate;
@@ -52,7 +53,7 @@ window.verProyeccion=async function(c){
     const pend=flujo?sum((flujo.pendientes||[]).map(x=>+x.monto||0)):0;
     const dispo=['banco','fci','adelanto','efectivo','cheques'].reduce((s,k)=>s+(+inp[k]||0),0);
     const cc=inp.ctasctes!=null&&inp.ctasctes!==''?+inp.ctasctes:deuda;
-    return {vA,vB,debH,stH,ivaH,st,si,ld,rp,kD,kC,cred,compras,desdeFlujo:!(inp.compras!=null&&inp.compras!==''),acA,acB,pA0,pA,pB,pT:pA+pB,aj,deb,cred,iva,perc,rate,pend,dispo,cc,cierre:dispo+cc-pend-Math.max(iva,0)-perc,promA:cerr.length?acA/cerr.length:0,promB:cerr.length?acB/cerr.length:0,hoyA:curso?(A[curso]||0):0,hoyB:curso?(B[curso]||0):0};
+    return {ci,imp,vA,vB,debH,stH,ivaH,st,si,ld,rp,kD,kC,cred,compras,desdeFlujo:!(inp.compras!=null&&inp.compras!==''),acA,acB,pA0,pA,pB,pT:pA+pB,aj,deb,cred,iva,perc,rate,pend,dispo,cc,cierre:dispo+cc-pend-Math.max(iva,0)-perc,promA:cerr.length?acA/cerr.length:0,promB:cerr.length?acB/cerr.length:0,hoyA:curso?(A[curso]||0):0,hoyB:curso?(B[curso]||0):0};
   }
   let t=null;
   function guardar(){clearTimeout(t);const s=R.querySelector('#pjSave');if(s)s.textContent='Guardando…';t=setTimeout(async()=>{const r=await sb.from('cob_config').upsert({clave:'PROY_'+mes,valor:JSON.stringify(inp)});const s2=R.querySelector('#pjSave');if(s2)s2.textContent=r.error?'No se pudo guardar':'Guardado'},800)}
@@ -103,6 +104,10 @@ window.verProyeccion=async function(c){
 <tr><td>Retenciones y percepciones sufridas</td><td>− ${M(k.rp)}</td><td>− ${M(k.rp)}</td></tr>
 <tr class="tot"><td>IVA a pagar / a favor</td><td class="${k.ivaH>0?'mal':'bien'}">${k.ivaH>0?'a pagar ':'a favor '}${M(Math.abs(k.ivaH))}</td><td class="${k.iva>0?'mal':'bien'}">${k.iva>0?'a pagar ':'a favor '}${M(Math.abs(k.iva))}</td></tr></tbody></table></div>
 <p class="pj-n">Percepciones proyectadas (${(k.rate*100).toLocaleString('es-AR',{maximumFractionDigits:2})} % de la venta A): ${M(k.perc)}. El Canal B no genera IVA. Los saldos del período anterior los cargás abajo.</p></div>
+<div class="pj-card"><h3>Otros impuestos · IIBB, Comercio e Industria y percepciones</h3><div class="pj-2" style="gap:18px">
+<div><div class="pj-eb">IIBB Córdoba</div>${row('Saldo a favor (última DDJJ)',inp.iibbFavor!=null&&inp.iibbFavor!==''?M(+inp.iibbFavor):'cargalo abajo','tot')}<p class="pj-n">Se traslada a la DDJJ del mes siguiente. En diciembre retenciones, percepciones y recaudaciones bancarias están en 0 %, así que este saldo no debería bajar.</p></div>
+<div><div class="pj-eb">Comercio e Industria (Municipalidad)</div>${k.imp.filter(x=>/COMERCIO/i.test(x.concepto)).map(x=>row('DDJJ de '+MESES[(m+11)%12]+' · vence '+x.fecha.split('-').reverse().slice(0,2).join('/')+' <small>'+(x.estado==='pagado'?'pagado':'a pagar')+'</small>',M(x.monto))).join('')}${row('Diciembre · vamos (BI = venta A de hoy)',M(k.ci(k.vA)))}${row('Diciembre · proyectado al cierre',M(k.ci(k.pA)),'tot')}<p class="pj-n">Se paga en enero (vence 22/01). Cálculo: venta A × 0,7 % + 5 % adicional, × 1,5 + tasa de desarrollo económico. Desde que Nestlé dejó de percibir el 0,6 %, se paga todo con la DDJJ.</p></div></div>
+<div class="pj-eb" style="margin-top:14px">Percepciones de IVA</div>${k.imp.filter(x=>/Percepc/i.test(x.concepto)).map(x=>row('Pagado '+x.fecha.split('-').reverse().slice(0,2).join('/')+' · '+(+x.fecha.slice(8)>=15?'1ra quincena de '+MESES[m]:'2da quincena de '+MESES[(m+11)%12]),M(x.monto))).join('')}${row('Proyectadas de '+MESES[m]+' ('+(k.rate*100).toLocaleString('es-AR',{maximumFractionDigits:2})+' % de la venta A)',M(k.perc),'tot')}${row('Falta pagar (2da quincena, se paga a principios de '+MESES[(m+1)%12]+')',M(Math.max(k.perc-sum(k.imp.filter(x=>/Percepc/i.test(x.concepto)&&+x.fecha.slice(8)>=15).map(x=>x.monto)),0)))}</div>
 <div class="pj-3">
 <div class="pj-card a"><div class="pj-eb">Canal A · blanco, neto sin IVA</div><div class="pj-big">${M(k.pA)}</div>${row('Acumulado días cerrados',M(k.acA))}${row('Promedio diario',M(k.promA))}${row('Días hábiles restantes',rest)}${row('Facturado hoy (parcial)',M(k.hoyA))}${k.aj?`<p class="pj-n">Ajustada × ${fAj.toLocaleString('es-AR',{maximumFractionDigits:3})}. Fórmula original: ${M(k.pA0)}.</p>`:''}</div>
 <div class="pj-card b"><div class="pj-eb">Canal B · demo, con IVA</div><div class="pj-big">${M(k.pB)}</div>${row('Acumulado con IVA',M(k.acB))}${row('Promedio diario',M(k.promB))}${row('Días hábiles restantes',rest)}${row('Facturado hoy (parcial)',M(k.hoyB))}</div>
