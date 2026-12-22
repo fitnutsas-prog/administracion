@@ -133,3 +133,13 @@ details.tarjeta summary{cursor:pointer;font-weight:600}
 .mg-tabla td{padding:7px 8px;border-bottom:1px solid var(--borde)}.mg-tabla .n{text-align:right;white-space:nowrap}
 .mg-aviso{background:#fff3d6;color:#8a5a00;border-radius:6px;padding:1px 6px;font-size:11px}
 .mg-linea{border:0;height:3px;background:linear-gradient(90deg,#2563eb,#d97706);border-radius:3px;margin:22px 0}
+
+/* agenda de Google Calendar */
+.ini-sub{margin:14px 0 8px;font-weight:700;color:var(--texto)}
+.ag-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.ag-dia{background:#fff;border:1px solid var(--borde);border-radius:14px;padding:12px 14px}
+.ag-dia h4{margin:0 0 8px;text-transform:capitalize}
+.ag-ev{display:grid;gap:1px;text-decoration:none;color:var(--texto);border-left:4px solid var(--ec,#2563eb);background:#f6f8fc;border-radius:8px;padding:6px 10px;margin-bottom:6px}
+.ag-ev b{font-size:12px;color:var(--suave)}.ag-ev small{color:var(--suave)}
+.ag-vacio{color:var(--suave);font-size:13px;margin:0}
+.ag-msg{display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:#fff;border:1px dashed var(--borde);border-radius:14px;padding:14px;color:var(--suave)}
