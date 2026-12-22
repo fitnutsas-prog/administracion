@@ -152,7 +152,7 @@ const CARPETA_VENTAS = '1e5zb2Brmo4jV3-EDNshITUjcaopCB07-';
 function deudaAlDia() {
   if (window._deudaAlDia || !esJefa()) return window._deudaAlDia || Promise.resolve();
   const importar = () => new Promise(ok => {
-    const fr = el('iframe', { src: 'cobranzas.html?v=84&solo=importar', style: 'display:none' });
+    const fr = el('iframe', { src: 'cobranzas.html?v=85&solo=importar', style: 'display:none' });
     const fin = () => { window.removeEventListener('message', on); fr.remove(); ok(); };
     const on = async e => {
       if (e.origin !== location.origin) return;
@@ -503,7 +503,17 @@ async function agendaGoogle(box) {
   try { const r = await sb.from('cob_config').select('valor').eq('clave', 'GOOGLE_CLIENT_ID').maybeSingle(); cid = (r.data && r.data.valor) || ''; } catch (_) {}
   if (!cid) return pintarMsg('Para ver tu Google Calendar primero hay que conectar Google (tocá la tarjeta Días en la calle).');
   const conectar = async () => { try { _gCal = null; await googleTokenCal(cid, true); agendaGoogle(box); } catch (e) { pintarMsg('Google no dejó conectar el calendario (' + ((e && e.message) || e) + '). ¿Está habilitada la Google Calendar API en el proyecto?', el('button', { class: 'sec', onclick: conectar }, 'Reintentar')); } };
-  let tok; try { tok = await googleTokenCal(cid, false); } catch (_) { return pintarMsg('Conectá tu Google Calendar para ver tu agenda acá.', el('button', { onclick: conectar }, '📅 Conectar mi calendario')); }
+  // Alternativa sin permisos: el calendario de Google incrustado (se ve si estás con tu cuenta abierta en este navegador)
+  const incrustar = async (cambiar) => {
+    let cal = ''; try { const r = await sb.from('cob_config').select('valor').eq('clave', 'CAL_EMBED').maybeSingle(); cal = (r.data && r.data.valor) || ''; } catch (_) {}
+    if (!cal || cambiar) { cal = (prompt('Escribí el mail de tu Google Calendar (el de tu cuenta):', cal) || '').trim(); if (!cal) return; await sb.from('cob_config').upsert({ clave: 'CAL_EMBED', valor: cal }); }
+    box.replaceChildren(el('iframe', { src: 'https://calendar.google.com/calendar/embed?mode=AGENDA&showTitle=0&showNav=1&showPrint=0&showTabs=0&showCalendars=0&ctz=America%2FArgentina%2FBuenos_Aires&src=' + encodeURIComponent(cal), style: 'width:100%;height:380px;border:0;border-radius:12px;background:#fff' }),
+      el('button', { class: 'sec', onclick: () => incrustar(true) }, 'Cambiar mail'), ' ', el('button', { class: 'sec', onclick: () => { window._calProbar = true; agendaGoogle(box); } }, 'Probar con permiso de Google'));
+  };
+  const ya = await sb.from('cob_config').select('valor').eq('clave', 'CAL_EMBED').maybeSingle();
+  if (ya.data && ya.data.valor && !window._calProbar) return incrustar(false);
+  window._calProbar = false;
+  let tok; try { tok = await googleTokenCal(cid, false); } catch (_) { return pintarMsg('Conectá tu Google Calendar para ver tu agenda acá.', el('div', {}, el('button', { onclick: conectar }, '📅 Conectar mi calendario'), ' ', el('button', { class: 'sec', onclick: () => incrustar(true) }, 'Ver sin permisos (calendario incrustado)'))); }
   try {
     const H = { Authorization: 'Bearer ' + tok };
     const ini = new Date(); ini.setHours(0, 0, 0, 0); const fin = new Date(ini); fin.setDate(fin.getDate() + 4);
