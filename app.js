@@ -152,7 +152,7 @@ const CARPETA_VENTAS = '1e5zb2Brmo4jV3-EDNshITUjcaopCB07-';
 function deudaAlDia() {
   if (window._deudaAlDia || !esJefa()) return window._deudaAlDia || Promise.resolve();
   const importar = () => new Promise(ok => {
-    const fr = el('iframe', { src: 'cobranzas.html?v=83&solo=importar', style: 'display:none' });
+    const fr = el('iframe', { src: 'cobranzas.html?v=84&solo=importar', style: 'display:none' });
     const fin = () => { window.removeEventListener('message', on); fr.remove(); ok(); };
     const on = async e => {
       if (e.origin !== location.origin) return;
@@ -535,7 +535,11 @@ async function pagosPendientes(box) {
   try {
     const r = await sb.from('cob_config').select('valor').eq('clave', 'GOOGLE_CLIENT_ID').maybeSingle(), cid = r.data && r.data.valor;
     if (!cid) return msg('Falta conectar Google (tocá la tarjeta Días en la calle).');
-    const tok = await googleToken(cid, false), H = { Authorization: 'Bearer ' + tok };
+    let tok; try { tok = await googleToken(cid, false); } catch (_) {
+      return box.replaceChildren(el('div', { class: 'ag-msg' }, el('span', {}, 'Para ver los pagos hay que dar permiso a Google una vez.'),
+        el('button', { onclick: async () => { try { _gTok = null; await googleToken(cid, true); pagosPendientes(box); } catch (e) { msg('Google no dejó conectar (' + ((e && e.message) || e) + '). Probá de nuevo y fijate que el navegador no bloquee la ventana emergente.'); } } }, '🔑 Conectar Google Drive')));
+    }
+    const H = { Authorization: 'Bearer ' + tok };
     const q = encodeURIComponent("'1gtXdWu3TkFT6IMyaAG5WV-5xIjpxH5aE' in parents and name = 'flujo-pendientes.json' and trashed = false");
     const lr = await fetch('https://www.googleapis.com/drive/v3/files?q=' + q + '&orderBy=modifiedTime%20desc&fields=files(id,modifiedTime)', { headers: H });
     const f = lr.ok && ((await lr.json()).files || [])[0];
