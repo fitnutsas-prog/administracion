@@ -11,7 +11,7 @@ const iso=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const sum=a=>a.reduce((s,x)=>s+x,0);
 const MESES=['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
-const CAMPOS=[['banco','$ en banco'],['fci','FCI'],['adelanto','Adelanto Nestlé'],['efectivo','Efectivo'],['cheques','Cheques / e-cheq'],['ctasctes','Cuentas corrientes (a cobrar) · vacío = la deuda de Chess'],['compras','Compras del mes con IVA (Nestlé, Purina, Hileret)'],['saldoIva','IVA · saldo técnico a favor anterior'],['libreDisp','IVA · libre disponibilidad anterior'],['retPerc','IVA · retenciones y percepciones sufridas']];
+const CAMPOS=[['banco','$ en banco'],['fci','FCI'],['adelanto','Adelanto Nestlé'],['efectivo','Efectivo'],['cheques','Cheques / e-cheq'],['ctasctes','Cuentas corrientes (a cobrar) · vacío = la deuda de Chess'],['compras','Compras del mes con IVA · vacío = las facturas del flujo de caja'],['saldoIva','IVA · saldo técnico a favor anterior'],['libreDisp','IVA · libre disponibilidad anterior'],['retPerc','IVA · retenciones y percepciones sufridas']];
 function num(s){s=String(s||'').trim();if(!s)return null;s=s.replace(/\$|\s/g,'').replace(/−/g,'-');if(/,\d{1,2}$/.test(s))s=s.replace(/\./g,'').replace(',','.');else s=s.replace(/[.,](?=\d{3}(\D|$))/g,'');const n=Number(s);return isFinite(n)?n:null}
 const row=(k,v,cls)=>`<div class="pj-row ${cls||''}"><span>${k}</span><b>${v}</b></div>`;
 
@@ -45,25 +45,28 @@ window.verProyeccion=async function(c){
     const acA=sum(cerr.map(d=>A[d]||0)),acB=sum(cerr.map(d=>B[d]||0)),pA0=cerr.length?acA+acA/cerr.length*rest:0,pB=cerr.length?acB+acB/cerr.length*rest:0;
     const aj=modo==='aj'&&calib&&rest>0,pA=aj?pA0*fAj:pA0;
     const kD=aj?calib.kDeb:1,kC=aj?calib.kCred:1,rate=aj?calib.rate:0.03;
-    const deb=pA*IVA*kD,cred=(+inp.compras||0)/1.21*IVA*kC,si=+inp.saldoIva||0,ld=+inp.libreDisp||0,rp=+inp.retPerc||0;
+    const cFlujo=flujo&&flujo.compras?sum(flujo.compras.filter(x=>String(x.fecha).startsWith(mes)).map(x=>+x.monto||0)):0,compras=inp.compras!=null&&inp.compras!==''?+inp.compras:cFlujo;
+    const deb=pA*IVA*kD,cred=compras/1.21*IVA*kC,si=+inp.saldoIva||0,ld=+inp.libreDisp||0,rp=+inp.retPerc||0;
     const st=deb-cred-si,iva=st>0?st-ld-rp:st,perc=pA*rate;
     const pend=flujo?sum((flujo.pendientes||[]).map(x=>+x.monto||0)):0;
     const dispo=['banco','fci','adelanto','efectivo','cheques'].reduce((s,k)=>s+(+inp[k]||0),0);
     const cc=inp.ctasctes!=null&&inp.ctasctes!==''?+inp.ctasctes:deuda;
-    return {acA,acB,pA0,pA,pB,pT:pA+pB,aj,deb,cred,iva,perc,rate,pend,dispo,cc,cierre:dispo+cc-pend-Math.max(iva,0)-perc,promA:cerr.length?acA/cerr.length:0,promB:cerr.length?acB/cerr.length:0,hoyA:curso?(A[curso]||0):0,hoyB:curso?(B[curso]||0):0};
+    return {compras,desdeFlujo:!(inp.compras!=null&&inp.compras!==''),acA,acB,pA0,pA,pB,pT:pA+pB,aj,deb,cred,iva,perc,rate,pend,dispo,cc,cierre:dispo+cc-pend-Math.max(iva,0)-perc,promA:cerr.length?acA/cerr.length:0,promB:cerr.length?acB/cerr.length:0,hoyA:curso?(A[curso]||0):0,hoyB:curso?(B[curso]||0):0};
   }
   let t=null;
   function guardar(){clearTimeout(t);const s=R.querySelector('#pjSave');if(s)s.textContent='Guardando…';t=setTimeout(async()=>{const r=await sb.from('cob_config').upsert({clave:'PROY_'+mes,valor:JSON.stringify(inp)});const s2=R.querySelector('#pjSave');if(s2)s2.textContent=r.error?'No se pudo guardar':'Guardado'},800)}
   function graf(k){
     const W=560,H=250,L=52,T=14,Bm=28,Rr=12,pw=W-L-Rr,ph=H-T-Bm,n=dias.length;
     const diario=dias.map(d=>(A[d]||0)+(B[d]||0));let acc=0;const real=cerr.map(d=>{acc+=(A[d]||0)+(B[d]||0);return acc});
+    const vamos=acc+(k.hoyA+k.hoyB),ix=curso?dias.indexOf(curso):real.length-1;
     const prom=k.promA+k.promB,proj=[real[real.length-1]||0];for(let i=real.length;i<n;i++)proj.push(proj[proj.length-1]+prom);
-    const mx=Math.max(k.pT,...real,1)*1.05,x=i=>L+pw*(i/Math.max(n-1,1)),yy=v=>T+ph*(1-v/mx);
+    const mx=Math.max(k.pT,vamos,1)*1.05,x=i=>L+pw*(i/Math.max(n-1,1)),yy=v=>T+ph*(1-v/mx);
     let s='';for(let i=0;i<=4;i++){const v=mx*i/4,yv=T+ph*(1-i/4);s+=`<line x1="${L}" x2="${W-Rr}" y1="${yv}" y2="${yv}" stroke="#e2e6ee"/><text x="${L-6}" y="${yv+4}" text-anchor="end" font-size="11" fill="#6b7790">${(v/1e6).toFixed(0)}${i===4?' M':''}</text>`}
     dias.forEach((d,i)=>{if(i%2===0||i===n-1)s+=`<text x="${x(i)}" y="${H-8}" text-anchor="middle" font-size="10" fill="#6b7790">${d.slice(8)}</text>`});
     if(real.length){s+=`<path d="M${x(real.length-1)},${yy(proj[0])} ${proj.map((v,j)=>`L${x(real.length-1+j)},${yy(v)}`).join(' ')}" fill="none" stroke="#2563eb" stroke-width="2" stroke-dasharray="5 4" opacity=".7"/>`;
       s+=`<path d="${real.map((v,i)=>`${i?'L':'M'}${x(i)},${yy(v)}`).join(' ')}" fill="none" stroke="#2563eb" stroke-width="2.2"/>`;
-      s+=`<text x="${x(n-1)-4}" y="${yy(proj[proj.length-1])-8}" text-anchor="end" font-size="11" fill="#16233f">${MM(k.pT)}</text>`}
+      s+=`<text x="${x(n-1)-4}" y="${yy(proj[proj.length-1])-8}" text-anchor="end" font-size="11" fill="#16233f">Proyección ${MM(k.pT)}</text>`}
+    if(vamos>0&&ix>=0){s+=`<line x1="${L}" x2="${x(ix)}" y1="${yy(vamos)}" y2="${yy(vamos)}" stroke="#1e7f4f" stroke-dasharray="3 3"/><circle cx="${x(ix)}" cy="${yy(vamos)}" r="5" fill="#1e7f4f" stroke="#fff" stroke-width="2"/><text x="${L+4}" y="${yy(vamos)-6}" font-size="12" font-weight="700" fill="#1e7f4f">Vamos ${MM(vamos)}</text>`}
     const dmax=Math.max(...dias.map(d=>A[d]||0),1)*1.1,bw=pw/n;let b='';
     for(let i=0;i<5;i++){const v=dmax*i/4,yv=T+ph*(1-i/4);b+=`<line x1="${L}" x2="${W-Rr}" y1="${yv}" y2="${yv}" stroke="#e2e6ee"/><text x="${L-6}" y="${yv+4}" text-anchor="end" font-size="11" fill="#6b7790">${(v/1e6).toFixed(0)}</text>`}
     dias.forEach((d,i)=>{const v=A[d]||0;if(d>hoyI)return;const h=ph*v/dmax;b+=`<rect x="${L+bw*i+bw*.15}" y="${T+ph-h}" width="${bw*.7}" height="${h}" rx="2" fill="#2563eb" ${d===curso?'opacity=".35"':''}><title>${d}: ${M(v)}</title></rect><text x="${L+bw*i+bw/2}" y="${H-8}" text-anchor="middle" font-size="10" fill="#6b7790">${d.slice(8)}</text>`});
@@ -86,8 +89,8 @@ window.verProyeccion=async function(c){
 <div class="pj-card a"><div class="pj-eb">Canal A · blanco, neto sin IVA</div><div class="pj-big">${M(k.pA)}</div>${row('Acumulado días cerrados',M(k.acA))}${row('Promedio diario',M(k.promA))}${row('Días hábiles restantes',rest)}${row('Facturado hoy (parcial)',M(k.hoyA))}${k.aj?`<p class="pj-n">Ajustada × ${fAj.toLocaleString('es-AR',{maximumFractionDigits:3})}. Fórmula original: ${M(k.pA0)}.</p>`:''}</div>
 <div class="pj-card b"><div class="pj-eb">Canal B · demo, con IVA</div><div class="pj-big">${M(k.pB)}</div>${row('Acumulado con IVA',M(k.acB))}${row('Promedio diario',M(k.promB))}${row('Días hábiles restantes',rest)}${row('Facturado hoy (parcial)',M(k.hoyB))}</div>
 <div class="pj-card"><div class="pj-eb">Total · A + B</div><div class="pj-big">${M(k.pT)}</div><div class="pj-split"><i style="width:${(1-pctB)*100}%;background:#2563eb"></i><i style="width:${pctB*100}%;background:#c27313"></i></div>${row('% Canal B',(pctB*100).toLocaleString('es-AR',{maximumFractionDigits:1})+' %')}${row('Promedio diario total',M(k.promA+k.promB))}${row('Ventas brutas c/IVA',M(k.pA*1.21+k.pB))}</div></div>
-<div class="pj-2"><div class="pj-card"><h3>Venta acumulada vs. proyección</h3><svg viewBox="0 0 560 250" class="pj-svg">${g1}</svg></div><div class="pj-card"><h3>Venta neta diaria · Canal A</h3><svg viewBox="0 0 560 250" class="pj-svg">${g2}</svg></div></div>
-<div class="pj-2"><div class="pj-card"><h3>Impuestos estimados</h3>${row('Débito (venta A × 21%'+(k.aj?' × '+calib.kDeb:'')+')',M(k.deb))}${row('Crédito (compras ÷ 1,21 × 21%)',inp.compras?M(k.cred):'cargá las compras abajo')}${row(k.iva>0?'IVA a pagar':'IVA a favor',M(Math.abs(k.iva)),'tot')}${row('Percepciones ('+(k.rate*100).toLocaleString('es-AR',{maximumFractionDigits:2})+' % de la proyección A)',M(k.perc),'tot')}<p class="pj-n">El Canal B no genera IVA ni percepciones.</p></div>
+<div class="pj-2"><div class="pj-card"><h3>Venta acumulada vs. proyección</h3><p class="pj-n" style="margin:0 0 6px">Vamos vendidos (A + B, con lo de hoy): <b>${M(k.acA+k.acB+k.hoyA+k.hoyB)}</b> · proyección al cierre: <b>${M(k.pT)}</b> · falta <b>${M(Math.max(k.pT-(k.acA+k.acB+k.hoyA+k.hoyB),0))}</b></p><svg viewBox="0 0 560 250" class="pj-svg">${g1}</svg></div><div class="pj-card"><h3>Venta neta diaria · Canal A</h3><svg viewBox="0 0 560 250" class="pj-svg">${g2}</svg></div></div>
+<div class="pj-2"><div class="pj-card"><h3>Impuestos estimados</h3>${row('Débito (venta A × 21%'+(k.aj?' × '+calib.kDeb:'')+')',M(k.deb))}${row('Compras del mes '+(k.desdeFlujo?'(del flujo de caja) ':'')+'con IVA',M(k.compras))+row('Crédito (compras ÷ 1,21 × 21%'+(k.aj?' × '+calib.kCred:'')+')',M(k.cred))}${row(k.iva>0?'IVA a pagar':'IVA a favor',M(Math.abs(k.iva)),'tot')}${row('Percepciones ('+(k.rate*100).toLocaleString('es-AR',{maximumFractionDigits:2})+' % de la proyección A)',M(k.perc),'tot')}<p class="pj-n">El Canal B no genera IVA ni percepciones.</p></div>
 <div class="pj-card"><h3>Pagos pendientes del mes</h3>${fl&&fl.length?fl.map(x=>row(esc(x.concepto)+' <small>'+x.fecha.split('-').reverse().slice(0,2).join('/')+'</small>',M(x.monto))).join('')+row('Total pendiente',M(k.pend),'tot'):'<p class="pj-n">Todavía no hay pagos del flujo de caja cargados.</p>'}</div></div>
 <div class="pj-card"><h3>Disponibilidades y datos que cargás vos <span id="pjSave" class="pj-n"></span></h3><div class="pj-form" id="pjForm">${CAMPOS.map(([f,l])=>`<label>${l}<input data-k="${f}" inputmode="decimal" placeholder="${f==='ctasctes'?nf.format(deuda):'0'}" value="${inp[f]!=null&&inp[f]!==''?nf.format(inp[f]):''}"></label>`).join('')}</div></div>
 <div class="pj-card"><h3>Cómo cierra el mes</h3>${pts.map(([n,v,a,b])=>`<div class="pj-wf"><span>${n}</span><div class="pj-bar"><i class="${v>=0?'p':'n'}" style="left:${X(Math.min(a,b))}%;width:${Math.max(Math.abs(X(b)-X(a)),.4)}%"></i></div><b>${v>=0?'+ ':''}${M(v)}</b></div>`).join('')}<div class="pj-res ${k.cierre>=0?'p':'n'}"><span>Resultado del mes</span><b>${M(k.cierre)}</b></div></div>`;
