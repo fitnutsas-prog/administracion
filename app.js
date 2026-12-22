@@ -132,11 +132,12 @@ const INICIO = [
 // Venta del mes = empresa 1 (blanco) en NETO sin IVA + empresa 2 (DEMO) CON IVA. Promedio por día hábil (lunes a viernes, feriados incluidos) contando hoy.
 const diasHabilesMes = (hoy) => { let n = 0; for (let d = 1; d <= hoy.getDate(); d++) { const w = new Date(hoy.getFullYear(), hoy.getMonth(), d).getDay(); if (w >= 1 && w <= 5) n++; } return n; };
 // Ingreso con Google (solo lectura de Drive). El token dura una hora y se comparte entre las tarjetas del Inicio.
-let _gTok = null, _gTokHasta = 0;
+let _gTok = null, _gTokHasta = 0, _gMail = '';
+sb.auth.getSession().then(r => { _gMail = r?.data?.session?.user?.email || ''; }).catch(() => {});
 function googleToken(cid, interactivo) {
   if (_gTok && Date.now() < _gTokHasta) return _gTok;
   const p = new Promise((ok, no) => {
-    const go = () => google.accounts.oauth2.initTokenClient({ client_id: cid, scope: 'https://www.googleapis.com/auth/drive.readonly', prompt: interactivo ? '' : 'none',
+    const go = () => google.accounts.oauth2.initTokenClient({ client_id: cid, scope: 'https://www.googleapis.com/auth/drive.readonly', prompt: interactivo ? '' : 'none', login_hint: _gMail || undefined,
       callback: r => r.access_token ? ok(r.access_token) : no(new Error(r.error || 'sin permiso')), error_callback: e => no(new Error((e && e.type) || 'error'))
     }).requestAccessToken();
     if (window.google && google.accounts && google.accounts.oauth2) return go();
@@ -152,7 +153,7 @@ const CARPETA_VENTAS = '1e5zb2Brmo4jV3-EDNshITUjcaopCB07-';
 function deudaAlDia() {
   if (window._deudaAlDia || !esJefa()) return window._deudaAlDia || Promise.resolve();
   const importar = () => new Promise(ok => {
-    const fr = el('iframe', { src: 'cobranzas.html?v=87&solo=importar', style: 'display:none' });
+    const fr = el('iframe', { src: 'cobranzas.html?v=88&solo=importar', style: 'display:none' });
     const fin = () => { window.removeEventListener('message', on); fr.remove(); ok(); };
     const on = async e => {
       if (e.origin !== location.origin) return;
@@ -488,7 +489,7 @@ let _gCal = null, _gCalHasta = 0;
 function googleTokenCal(cid, interactivo) {
   if (_gCal && Date.now() < _gCalHasta) return _gCal;
   const p = new Promise((ok, no) => {
-    const go = () => google.accounts.oauth2.initTokenClient({ client_id: cid, scope: 'https://www.googleapis.com/auth/calendar.readonly', prompt: interactivo ? '' : 'none',
+    const go = () => google.accounts.oauth2.initTokenClient({ client_id: cid, scope: 'https://www.googleapis.com/auth/calendar.readonly', prompt: interactivo ? '' : 'none', login_hint: _gMail || undefined,
       callback: r => r.access_token ? ok(r.access_token) : no(new Error(r.error || 'sin permiso')), error_callback: e => no(new Error((e && e.type) || 'error')) }).requestAccessToken();
     if (window.google && google.accounts && google.accounts.oauth2) return go();
     const sc = document.createElement('script'); sc.src = 'https://accounts.google.com/gsi/client'; sc.onload = go; sc.onerror = () => no(new Error('No pude cargar Google')); document.head.appendChild(sc);
