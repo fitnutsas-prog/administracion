@@ -152,7 +152,7 @@ const CARPETA_VENTAS = '1e5zb2Brmo4jV3-EDNshITUjcaopCB07-';
 function deudaAlDia() {
   if (window._deudaAlDia || !esJefa()) return window._deudaAlDia || Promise.resolve();
   const importar = () => new Promise(ok => {
-    const fr = el('iframe', { src: 'cobranzas.html?v=85&solo=importar', style: 'display:none' });
+    const fr = el('iframe', { src: 'cobranzas.html?v=86&solo=importar', style: 'display:none' });
     const fin = () => { window.removeEventListener('message', on); fr.remove(); ok(); };
     const on = async e => {
       if (e.origin !== location.origin) return;
@@ -518,7 +518,7 @@ async function agendaGoogle(box) {
     const H = { Authorization: 'Bearer ' + tok };
     const ini = new Date(); ini.setHours(0, 0, 0, 0); const fin = new Date(ini); fin.setDate(fin.getDate() + 4);
     const cl = await fetch('https://www.googleapis.com/calendar/v3/users/me/calendarList?minAccessRole=reader', { headers: H });
-    if (!cl.ok) { _gCal = null; throw new Error('Calendar ' + cl.status); }
+    if (!cl.ok) { _gCal = null; let m = ''; try { m = ((await cl.json()).error || {}).message || ''; } catch (_) {} throw new Error('Calendar ' + cl.status + (m ? ': ' + m.slice(0, 160) : '')); }
     const cals = ((await cl.json()).items || []).filter(x => x.selected !== false);
     const todos = [];
     await Promise.all(cals.map(async k => {
