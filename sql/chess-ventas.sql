@@ -1,0 +1,76 @@
+-- Ventas, bonificaciones y costo: Supabase consulta la API de Chess (ventas detalladas) y guarda un resumen por día y empresa.
+-- Requiere haber corrido antes sql/chess.sql (usa la misma tabla chess_secreto con el usuario de Chess). No lleva claves.
+create table if not exists public.chess_ventas_dia (
+  fecha date not null,
+  empresa int not null,            -- 1 = FIT NUT SAS (en blanco), 2 = DEMO; 0 = día sin ventas
+  bruto numeric default 0,         -- suma de subtotalBruto
+  bonif numeric default 0,         -- suma de subtotalBonificado (todas las bonificaciones)
+  bonif_acc numeric default 0,     -- parte de la bonificación que viene de una acción comercial
+  neto numeric default 0,          -- subtotalNeto (sin IVA)
+  final numeric default 0,         -- subtotalFinal (con IVA)
+  costo numeric default 0,         -- costo de la mercadería vendida: precio de compra x cantidad
+  sin_costo numeric default 0,     -- neto de las líneas que no traen costo (combos)
+  lineas int default 0,
+  ts timestamptz default now(),
+  primary key (fecha, empresa)
+);
+alter table public.chess_ventas_dia enable row level security;
+drop policy if exists chess_ventas_dia_r on public.chess_ventas_dia;
+create policy chess_ventas_dia_r on public.chess_ventas_dia for select to authenticated
+  using (exists (select 1 from public.perfiles p where p.id = auth.uid() and p.rol in ('jefa','pasante')));
+
+create or replace function public.chess_ventas_actualizar() returns jsonb
+language plpgsql security definer set search_path = public, extensions set statement_timeout = '150s' as $$
+declare
+  base text := 'https://fitnut.chesserp.com/AR1175/web/api/chess/v1';
+  u text; p text; r extensions.http_response; ck text; j jsonb; arr jsonb;
+  hoy date := (now() at time zone 'America/Argentina/Cordoba')::date;
+  d date; desde date; n int := 0;
+begin
+  if auth.uid() is not null and not exists (select 1 from perfiles where id = auth.uid() and rol in ('jefa','pasante')) then raise exception 'sin permiso'; end if;
+  select usuario, clave into u, p from chess_secreto limit 1;
+  if u is null then raise exception 'Falta cargar el usuario de Chess (tabla chess_secreto)'; end if;
+  perform extensions.http_set_curlopt('CURLOPT_TIMEOUT', '60');
+  r := extensions.http_post(base || '/auth/login', jsonb_build_object('usuario', u, 'password', p)::text, 'application/json');
+  if r.status <> 200 then raise exception 'Chess no aceptó el usuario (%)', r.status; end if;
+  ck := r.content::jsonb ->> 'sessionId';
+  if ck is null then raise exception 'Chess no devolvió la sesión'; end if;
+  desde := date_trunc('month', hoy)::date;
+  if extract(day from hoy) <= 3 then desde := (date_trunc('month', hoy) - interval '1 month')::date; end if;
+  for d in select g::date from generate_series(desde, hoy, interval '1 day') g loop
+    -- los días ya guardados no se piden de nuevo, salvo los últimos 2 (pueden cambiar)
+    if d < hoy - 1 and exists (select 1 from chess_ventas_dia where fecha = d) then continue; end if;
+    exit when n >= 20;  -- si faltan muchos días, el resto se completa en la próxima corrida
+    j := chess_get(base || '/ventas/?fechaDesde=' || d || '&fechaHasta=' || d || '&empresas=1,2&detallado=true', ck);
+    arr := coalesce(j -> 'dsReporteComprobantesApi' -> 'VentasResumen', '[]'::jsonb);
+    delete from chess_ventas_dia where fecha = d;
+    insert into chess_ventas_dia (fecha, empresa, bruto, bonif, bonif_acc, neto, final, costo, sin_costo, lineas)
+    select d, (x ->> 'idEmpresa')::int,
+      sum(coalesce((x ->> 'subtotalBruto')::numeric, 0)),
+      sum(coalesce((x ->> 'subtotalBonificado')::numeric, 0)),
+      sum(case when coalesce(x ->> 'acciones', '') <> '' then coalesce((x ->> 'subtotalBonificado')::numeric, 0) else 0 end),
+      sum(coalesce((x ->> 'subtotalNeto')::numeric, 0)),
+      sum(coalesce((x ->> 'subtotalFinal')::numeric, 0)),
+      sum(coalesce((x ->> 'preciocomprant')::numeric, 0) * coalesce((x ->> 'cantidadesTotal')::numeric, 0)),
+      sum(case when x ->> 'preciocomprant' is null then coalesce((x ->> 'subtotalNeto')::numeric, 0) else 0 end),
+      count(*)
+    from jsonb_array_elements(arr) x
+    where coalesce(x ->> 'anulado', 'NO') <> 'SI'
+    group by 2;
+    if not exists (select 1 from chess_ventas_dia where fecha = d) then
+      insert into chess_ventas_dia (fecha, empresa) values (d, 0);   -- día sin ventas: queda marcado como ya consultado
+    end if;
+    n := n + 1;
+  end loop;
+  return jsonb_build_object('ok', true, 'dias_consultados', n, 'hasta', hoy);
+end $$;
+revoke all on function public.chess_ventas_actualizar() from public, anon;
+grant execute on function public.chess_ventas_actualizar() to authenticated;
+
+-- Probar ahora (tarda unos segundos; tiene que responder {"ok": true, ...}). Si dice que faltan días, correrlo otra vez.
+select public.chess_ventas_actualizar();
+
+-- Dejarlo automático: lunes a sábado, cada hora entre las 8 y las 20 hs (hora Argentina).
+create extension if not exists pg_cron;
+select cron.unschedule(jobid) from cron.job where jobname = 'chess_ventas_actualizar';
+select cron.schedule('chess_ventas_actualizar', '10 11-23 * * 1-6', 'select public.chess_ventas_actualizar();');

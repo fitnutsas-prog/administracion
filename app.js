@@ -152,7 +152,7 @@ const CARPETA_VENTAS = '1e5zb2Brmo4jV3-EDNshITUjcaopCB07-';
 function deudaAlDia() {
   if (window._deudaAlDia || !esJefa()) return window._deudaAlDia || Promise.resolve();
   const importar = () => new Promise(ok => {
-    const fr = el('iframe', { src: 'cobranzas.html?v=79&solo=importar', style: 'display:none' });
+    const fr = el('iframe', { src: 'cobranzas.html?v=80&solo=importar', style: 'display:none' });
     const fin = () => { window.removeEventListener('message', on); fr.remove(); ok(); };
     const on = async e => {
       if (e.origin !== location.origin) return;
@@ -184,6 +184,20 @@ function filasDeuda() {
   if (!window._filasDeuda || Date.now() - window._filasDeuda.t > 30000) window._filasDeuda = { t: Date.now(), p: sb.from('cob_deuda').select('r').limit(5000).then(r => (r.data || []).map(x => x.r || {})) };
   return window._filasDeuda.p;
 }
+// Ventas del mes leídas de la API de Chess (Supabase las guarda por día en chess_ventas_dia). Se leen una vez cada 60 s.
+function ventasChess(mes) {
+  if (!window._vChess || window._vChess.mes !== mes || Date.now() - window._vChess.t > 60000) {
+    window._vChess = { mes, t: Date.now(), p: sb.from('chess_ventas_dia').select('*').gte('fecha', mes + '-01').lte('fecha', mes + '-31').then(r => {
+      if (r.error || !r.data || !r.data.length) return null;
+      const S = (e, k) => r.data.filter(x => x.empresa === e).reduce((a, x) => a + (+x[k] || 0), 0);
+      const con = r.data.filter(x => x.empresa > 0).map(x => x.fecha).sort();
+      return { mes, e1: Math.round(S(1, 'neto')), e2: Math.round(S(2, 'final')), al: con.length ? con[con.length - 1] : mes + '-01', dias: new Set(con).size, auto: true, por: 'Chess',
+        bruto: S(1, 'bruto') + S(2, 'bruto'), bonif: S(1, 'bonif') + S(2, 'bonif'), bonifAcc: S(1, 'bonif_acc') + S(2, 'bonif_acc'),
+        costo: S(1, 'costo') + S(2, 'costo'), sinCosto: S(1, 'sin_costo') + S(2, 'sin_costo') };
+    }, () => null) };
+  }
+  return window._vChess.p;
+}
 async function diasEnLaCalle(lugar, tarj, M) {
   const poner = n => lugar.replaceWith(n);
   try {
@@ -195,6 +209,7 @@ async function diasEnLaCalle(lugar, tarj, M) {
     // si el script de Drive ya subió las ventas del mes desde Chess, se usan esas (y no hace falta cargarlas a mano)
     const vm = await sb.from('ventas_mes').select('*').eq('mes', mes).maybeSingle();
     if (!vm.error && vm.data) v = { mes, e1: +vm.data.e1_neto, e2: +vm.data.e2_total, al: String(vm.data.ts).slice(0, 10), auto: true };
+    { const vc = await ventasChess(mes); if (vc) v = vc; } // la API de Chess manda sobre cualquier otra fuente
     // Ventas desde Drive con el ingreso de Google de la jefa: baja solo los ventas_AAAA-MM-DD.xlsx que todavía no sumó
     if (esJefa() && !(v && v.auto)) {
       try {
@@ -310,6 +325,7 @@ async function costoLogistico(lugar, tarj, M) {
     let v = null, c = null; try { v = JSON.parse((cv.data && cv.data.valor) || 'null'); } catch (_) {} try { c = JSON.parse((cc.data && cc.data.valor) || 'null'); } catch (_) {}
     const vm = await sb.from('ventas_mes').select('*').eq('mes', mes).maybeSingle();
     if (!vm.error && vm.data) v = { mes, e1: +vm.data.e1_neto, e2: +vm.data.e2_total };
+    { const vc = await ventasChess(mes); if (vc) v = vc; }
     // si el script de Drive ya subió el costo del mes, se usa ese (sin cargar nada a mano)
     // el puente de Drive sube el Excel de logística cada vez que cambia: la app lo lee sola (y guarda el resultado para no recalcularlo)
     let delPuente = false;
@@ -389,6 +405,23 @@ async function costoLogistico(lugar, tarj, M) {
     poner(t);
   } catch (_) { poner(tarj('🚛', 'Costo logístico', '—', 'No pude calcularlo', '', 'inicio')); }
 }
+// Indicadores de ventas (API de Chess): bonificaciones y acciones comerciales, blanco vs demo, margen bruto.
+async function indicadoresVentas(lugares, tarj, M) {
+  const [a, b, c] = lugares, pct = (x, d) => d ? (x / d * 100).toLocaleString('es-AR', { maximumFractionDigits: 1 }) + '%' : '—';
+  try {
+    const mes = iso(new Date()).slice(0, 7), v = await ventasChess(mes);
+    if (!v) throw 0;
+    const f = String(v.al).split('-').reverse().slice(0, 2).join('/');
+    a.replaceWith(tarj('🎁', 'Bonificaciones y acciones', pct(v.bonif, v.bruto), `bonificado ${M(v.bonif)} de ${M(v.bruto)} vendido (a precio de lista) · de eso, acciones comerciales ${M(v.bonifAcc)} · ventas hasta el ${f}`, '', 'inicio'));
+    const tot = v.e1 + v.e2;
+    b.replaceWith(tarj('⚪', 'Blanco y demo', pct(v.e1, tot) + ' / ' + pct(v.e2, tot), `blanco ${M(v.e1)} sin IVA (${pct(v.e1, tot)}) · demo ${M(v.e2)} con IVA (${pct(v.e2, tot)}) · hasta el ${f}`, '', 'inicio'));
+    const mg = tot - v.costo;
+    c.replaceWith(tarj('📈', 'Margen bruto', pct(mg, tot), `ventas ${M(tot)} − costo de mercadería ${M(v.costo)} = ${M(mg)}` + (v.sinCosto > tot * 0.005 ? ` · ojo: ${M(v.sinCosto)} de combos sin costo cargado` : '') + ` · hasta el ${f}`, mg / tot < 0.1 ? 'mal' : 'bien', 'inicio'));
+  } catch (_) {
+    const sin = (e, t) => e.replaceWith(tarj('📊', t, '—', 'Falta correr el SQL de ventas de Chess (sql/chess-ventas.sql)', '', 'inicio'));
+    sin(a, 'Bonificaciones y acciones'); sin(b, 'Blanco y demo'); sin(c, 'Margen bruto');
+  }
+}
 async function indicadoresInicio(box) {
   const tarj = (icono, titulo, valor, sub, tono, id) => el('button', { class: 'ini-kpi ' + (tono || ''), onclick: () => mostrar(id) },
     el('span', { class: 'ik-t' }, icono + ' ' + titulo), el('b', { class: 'ik-v' }, valor), el('small', {}, sub));
@@ -427,6 +460,7 @@ async function indicadoresInicio(box) {
   })();
   const dias = el('div', { class: 'ini-kpi vacio' }, el('small', {}, 'Cargando…')); box.insertBefore(dias, b); diasEnLaCalle(dias, tarj, M);
   const cl = el('div', { class: 'ini-kpi vacio' }, el('small', {}, 'Cargando…')); box.insertBefore(cl, b); costoLogistico(cl, tarj, M);
+  const nv = [0, 1, 2].map(() => { const e = el('div', { class: 'ini-kpi vacio' }, el('small', {}, 'Cargando…')); box.insertBefore(e, b); return e; }); indicadoresVentas(nv, tarj, M);
   (async () => {
     try {
       const u = await sb.from('ped_control').select('fecha,d').order('fecha', { ascending: false }).limit(1);
