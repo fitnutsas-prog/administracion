@@ -152,7 +152,7 @@ const CARPETA_VENTAS = '1e5zb2Brmo4jV3-EDNshITUjcaopCB07-';
 function deudaAlDia() {
   if (window._deudaAlDia || !esJefa()) return window._deudaAlDia || Promise.resolve();
   const importar = () => new Promise(ok => {
-    const fr = el('iframe', { src: 'cobranzas.html?v=81&solo=importar', style: 'display:none' });
+    const fr = el('iframe', { src: 'cobranzas.html?v=82&solo=importar', style: 'display:none' });
     const fin = () => { window.removeEventListener('message', on); fr.remove(); ok(); };
     const on = async e => {
       if (e.origin !== location.origin) return;
@@ -480,6 +480,52 @@ async function indicadoresInicio(box) {
     } catch (_) { puesto(b, tarj('📦', 'Controles', '—', 'Todavía no hay control de pedidos', '', 'pedidos')); }
   })();
 }
+// Agenda de Google Calendar en el Día a día (solo lectura). Usa un permiso aparte del de Drive: se pide la primera vez con un botón.
+let _gCal = null, _gCalHasta = 0;
+function googleTokenCal(cid, interactivo) {
+  if (_gCal && Date.now() < _gCalHasta) return _gCal;
+  const p = new Promise((ok, no) => {
+    const go = () => google.accounts.oauth2.initTokenClient({ client_id: cid, scope: 'https://www.googleapis.com/auth/calendar.readonly', prompt: interactivo ? '' : 'none',
+      callback: r => r.access_token ? ok(r.access_token) : no(new Error(r.error || 'sin permiso')), error_callback: e => no(new Error((e && e.type) || 'error')) }).requestAccessToken();
+    if (window.google && google.accounts && google.accounts.oauth2) return go();
+    const sc = document.createElement('script'); sc.src = 'https://accounts.google.com/gsi/client'; sc.onload = go; sc.onerror = () => no(new Error('No pude cargar Google')); document.head.appendChild(sc);
+  });
+  _gCal = p; _gCalHasta = Date.now() + 50 * 60e3;
+  p.catch(() => { if (_gCal === p) { _gCal = null; _gCalHasta = 0; } });
+  return p;
+}
+async function agendaGoogle(box) {
+  const pintarMsg = (txt, boton) => box.replaceChildren(el('div', { class: 'ag-msg' }, el('span', {}, txt), boton || ''));
+  let cid = '';
+  try { const r = await sb.from('cob_config').select('valor').eq('clave', 'GOOGLE_CLIENT_ID').maybeSingle(); cid = (r.data && r.data.valor) || ''; } catch (_) {}
+  if (!cid) return pintarMsg('Para ver tu Google Calendar primero hay que conectar Google (tocá la tarjeta Días en la calle).');
+  const conectar = async () => { try { _gCal = null; await googleTokenCal(cid, true); agendaGoogle(box); } catch (e) { pintarMsg('Google no dejó conectar el calendario (' + ((e && e.message) || e) + '). ¿Está habilitada la Google Calendar API en el proyecto?', el('button', { class: 'sec', onclick: conectar }, 'Reintentar')); } };
+  let tok; try { tok = await googleTokenCal(cid, false); } catch (_) { return pintarMsg('Conectá tu Google Calendar para ver tu agenda acá.', el('button', { onclick: conectar }, '📅 Conectar mi calendario')); }
+  try {
+    const H = { Authorization: 'Bearer ' + tok };
+    const ini = new Date(); ini.setHours(0, 0, 0, 0); const fin = new Date(ini); fin.setDate(fin.getDate() + 4);
+    const cl = await fetch('https://www.googleapis.com/calendar/v3/users/me/calendarList?minAccessRole=reader', { headers: H });
+    if (!cl.ok) { _gCal = null; throw new Error('Calendar ' + cl.status); }
+    const cals = ((await cl.json()).items || []).filter(x => x.selected !== false);
+    const todos = [];
+    await Promise.all(cals.map(async k => {
+      const u = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(k.id)}/events?singleEvents=true&orderBy=startTime&timeMin=${ini.toISOString()}&timeMax=${fin.toISOString()}&maxResults=50`;
+      const r = await fetch(u, { headers: H }); if (!r.ok) return;
+      ((await r.json()).items || []).forEach(e => { if (e.status !== 'cancelled') todos.push({ e, cal: k.summaryOverride || k.summary, color: k.backgroundColor || '#2563eb' }); });
+    }));
+    const ini_ = x => new Date(x.e.start.dateTime || x.e.start.date + 'T00:00:00');
+    todos.sort((a, b) => ini_(a) - ini_(b));
+    const dias = [0, 1, 2, 3].map(i => { const d = new Date(ini); d.setDate(d.getDate() + i); return d; });
+    const nom = (d, i) => i === 0 ? 'Hoy' : i === 1 ? 'Mañana' : d.toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric' });
+    const hora = x => x.e.start.dateTime ? new Date(x.e.start.dateTime).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }) : 'Todo el día';
+    box.replaceChildren(el('div', { class: 'ag-cols' }, dias.map((d, i) => {
+      const ev = todos.filter(x => iso(ini_(x)) === iso(d));
+      return el('div', { class: 'ag-dia' }, el('h4', {}, nom(d, i)),
+        ev.length ? ev.map(x => el('a', { class: 'ag-ev', href: x.e.htmlLink || '#', target: '_blank', rel: 'noopener', style: '--ec:' + x.color },
+          el('b', {}, hora(x)), el('span', {}, x.e.summary || '(sin título)'), x.e.location ? el('small', {}, x.e.location) : '')) : el('p', { class: 'ag-vacio' }, 'Sin eventos'));
+    })));
+  } catch (e) { pintarMsg('No pude leer tu calendario (' + ((e && e.message) || e) + ').', el('button', { class: 'sec', onclick: conectar }, 'Reconectar')); }
+}
 function verInicio(c) {
   const hoy = new Date(), hora = hoy.getHours();
   const saludo = hora < 12 ? 'Buen día' : hora < 20 ? 'Buenas tardes' : 'Buenas noches';
@@ -503,6 +549,7 @@ function verInicio(c) {
           el('span', { class: 'ini-ic' }, x.icono),
           el('span', { class: 'ini-tx' }, el('b', {}, x.nombre), el('small', {}, x.desc)),
           el('span', { class: 'ini-go' }, '→'))))));
+    if (g.titulo === 'Día a día') { const ag = el('div', { class: 'ini-agenda' }, el('small', {}, 'Cargando tu calendario…')), sec = c.lastChild; sec.append(el('div', { class: 'ini-sub' }, '📅 Mi agenda (Google Calendar)'), ag); if (esJefa()) agendaGoogle(ag); else ag.textContent = 'La agenda es solo para la jefa.'; }
   });
   const otras = herramientas.filter(h => !usados.has(h.id));
   if (otras.length) c.append(el('section', { class: 'ini-grupo', style: '--gc:#5b6780' },
