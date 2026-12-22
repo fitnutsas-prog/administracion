@@ -21,17 +21,19 @@ window.verProyeccion=async function(c){
   const hoy=new Date();hoy.setHours(0,0,0,0);
   const mes=hoy.getFullYear()+'-'+pad(hoy.getMonth()+1);
   const y=hoy.getFullYear(),m=hoy.getMonth();
-  const [rv,rc,rf,ri]=await Promise.all([
+  const [rv,rc,rf,ri,rh]=await Promise.all([
     sb.from('chess_ventas_dia').select('fecha,empresa,neto,final').gte('fecha',mes+'-01').lte('fecha',mes+'-31'),
     sb.from('cob_config').select('valor').eq('clave','PROY_CALIB').maybeSingle(),
     sb.from('cob_config').select('valor').eq('clave','FLUJO_PENDIENTES').maybeSingle(),
-    sb.from('cob_config').select('valor').eq('clave','PROY_'+mes).maybeSingle()]);
+    sb.from('cob_config').select('valor').eq('clave','PROY_'+mes).maybeSingle(),
+    sb.from('cob_config').select('valor').eq('clave','PROY_HIST').maybeSingle()]);
   if(!R.isConnected)return;
   if(rv.error||!(rv.data||[]).length){R.innerHTML='<p class="pj-n">Todavía no hay ventas de este mes en Supabase (falta correr el SQL de ventas de Chess).</p>';return}
   let calib=null,flujo=null,inp={};
   try{calib=JSON.parse(rc.data.valor)}catch(_){}
   try{flujo=JSON.parse(rf.data.valor)}catch(_){}
   try{inp=JSON.parse(ri.data.valor)||{}}catch(_){}
+  let hist=null;try{hist=JSON.parse(rh.data.valor)}catch(_){}
   let deuda=0;try{deuda=sum((await filasDeuda()).map(r=>+r.s||0))}catch(_){}
   // ventas por día
   const A={},B={};
@@ -81,7 +83,14 @@ window.verProyeccion=async function(c){
     const fl=flujo&&(flujo.pendientes||[]).filter(x=>x.monto);
     const wf=[['Disponibilidades',k.dispo],['Cuentas corrientes',k.cc],['Pagos pendientes',-k.pend],['IVA estimado',-Math.max(k.iva,0)],['Percepciones',-k.perc]];
     let run=0,lo=0,hi=0;const pts=wf.map(([n,v])=>{const a=run;run+=v;lo=Math.min(lo,a,run);hi=Math.max(hi,a,run);return[n,v,a,run]});const sp=(hi-lo)||1,X=v=>(v-lo)/sp*100;
-    const ant=R.querySelector('#pjForm')?null:1;
+    const ant=1;
+    const T=(cab,filas)=>`<div class="pj-tw"><table><thead><tr>${cab.map((c,i)=>`<th>${c}</th>`).join('')}</tr></thead><tbody>${filas.map(f=>`<tr>${f.map(x=>`<td>${x}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+    const H=hist?`<div class="pj-card"><h3>Cómo cerramos los meses anteriores</h3>
+<div class="pj-eb">IVA · DDJJ presentadas</div>${T(['Mes','Débito','Crédito','A favor anterior','Ret./perc. sufridas','Resultado'],(hist.iva||[]).map(x=>[x.p.replace(' 2026','')+' <small>pres. '+x.pres+'</small>',M(x.deb),M(x.cred),M(x.ant),M(x.ret),'<b class="'+(x.res>0?'mal':'bien')+'">'+(x.res>0?'a pagar ':'a favor ')+M(Math.abs(x.res))+'</b>']))}
+<div class="pj-eb" style="margin-top:14px">Ingresos Brutos Córdoba</div>${T(['Mes','Saldo a favor','Nota'],(hist.iibb||[]).map(x=>[x.p,'<b class="bien">'+M(x.fav)+'</b>',x.nota||'']))}
+<div class="pj-eb" style="margin-top:14px">Comercio e Industria (Municipalidad)</div>${T(['Mes','Venta A (base)','Retenciones a favor','Pagado / a pagar','Vence'],(hist.ci||[]).map(x=>[x.p,M(x.bi),M(x.ret),'<b>'+M(x.pagar)+'</b>',x.vto]))}
+<div class="pj-eb" style="margin-top:14px">Percepciones de IVA (SICORE, 1ra + 2da quincena)</div>${T(['Mes','Venta A','Pagado','% de la venta A'],(hist.perc||[]).map(x=>[x.p,M(x.va),'<b>'+M(x.pag)+'</b>',(x.pag/x.va*100).toLocaleString('es-AR',{maximumFractionDigits:2})+' %']))}
+</div>`:'';
     R.innerHTML=`
 <div class="pj-top"><div><div class="pj-eb">Proyección de cierre</div><h2>${mesN}</h2></div>
 <div class="pj-chips"><span>Ventas de Chess al <b>${cerr.length?cerr[cerr.length-1].split('-').reverse().slice(0,2).join('/'):'—'}</b></span><span>Días cerrados <b>${cerr.length}</b> de <b>${dias.length}</b> hábiles</span><span>Flujo de caja al <b>${flujo&&flujo.generado?String(flujo.generado).slice(0,10).split('-').reverse().join('/'):'—'}</b></span></div></div>
@@ -108,6 +117,7 @@ window.verProyeccion=async function(c){
 <div><div class="pj-eb">IIBB Córdoba</div>${row('Saldo a favor (última DDJJ)',inp.iibbFavor!=null&&inp.iibbFavor!==''?M(+inp.iibbFavor):'cargalo abajo','tot')}<p class="pj-n">Se traslada a la DDJJ del mes siguiente. En diciembre retenciones, percepciones y recaudaciones bancarias están en 0 %, así que este saldo no debería bajar.</p></div>
 <div><div class="pj-eb">Comercio e Industria (Municipalidad)</div>${k.imp.filter(x=>/COMERCIO/i.test(x.concepto)).map(x=>row('DDJJ de '+MESES[(m+11)%12]+' · vence '+x.fecha.split('-').reverse().slice(0,2).join('/')+' <small>'+(x.estado==='pagado'?'pagado':'a pagar')+'</small>',M(x.monto))).join('')}${row('Diciembre · vamos (BI = venta A de hoy)',M(k.ci(k.vA)))}${row('Diciembre · proyectado al cierre',M(k.ci(k.pA)),'tot')}<p class="pj-n">Se paga en enero (vence 22/01). Cálculo: venta A × 0,7 % + 5 % adicional, × 1,5 + tasa de desarrollo económico. Desde noviembre sos Gran Contribuyente: Nestlé ya no percibe el 0,6 % en las facturas, por eso la DDJJ es más alta. Ya pagaste los anticipos 2027 (26/11): $ 672.451 para enero y $ 672.451 para febrero; el contador los descuenta de esas DDJJ.</p></div></div>
 <div class="pj-eb" style="margin-top:14px">Percepciones de IVA (SICORE, por quincena)</div>${k.imp.filter(x=>/Percepc/i.test(x.concepto)).map(x=>row('Pagado '+x.fecha.split('-').reverse().slice(0,2).join('/')+' · '+(+x.fecha.slice(8)>=15?'1ra quincena de '+MESES[m]:'2da quincena de '+MESES[(m+11)%12]),M(x.monto))).join('')}${row('Proyectadas de '+MESES[m]+' ('+(k.rate*100).toLocaleString('es-AR',{maximumFractionDigits:2})+' % de la venta A)',M(k.perc),'tot')}${row('Falta pagar (2da quincena, se paga a principios de '+MESES[(m+1)%12]+')',M(Math.max(k.perc-sum(k.imp.filter(x=>/Percepc/i.test(x.concepto)&&+x.fecha.slice(8)>=15).map(x=>x.monto)),0)))}</div>
+${H}
 <div class="pj-3">
 <div class="pj-card a"><div class="pj-eb">Canal A · blanco, neto sin IVA</div><div class="pj-big">${M(k.pA)}</div>${row('Acumulado días cerrados',M(k.acA))}${row('Promedio diario',M(k.promA))}${row('Días hábiles restantes',rest)}${row('Facturado hoy (parcial)',M(k.hoyA))}${k.aj?`<p class="pj-n">Ajustada × ${fAj.toLocaleString('es-AR',{maximumFractionDigits:3})}. Fórmula original: ${M(k.pA0)}.</p>`:''}</div>
 <div class="pj-card b"><div class="pj-eb">Canal B · demo, con IVA</div><div class="pj-big">${M(k.pB)}</div>${row('Acumulado con IVA',M(k.acB))}${row('Promedio diario',M(k.promB))}${row('Días hábiles restantes',rest)}${row('Facturado hoy (parcial)',M(k.hoyB))}</div>
