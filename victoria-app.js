@@ -62,7 +62,7 @@ const kLabel=k=>String(k).startsWith("M-")?MESES[Number(k.slice(7))-1]+" "+k.sli
 function nextBizAfter(d){const x=new Date(d);x.setDate(x.getDate()+1);return nextBiz(x)}
 
 const HTML=`
-<header class="vc-head"><div><div class="vc-eyebrow">FitNut SAS · Administración</div><p class="vc-sub">Rutina diaria, semanal y de cierre de mes, más lo que vaya surgiendo.</p></div>
+<header class="vc-head"><div><div class="vc-eyebrow">FitNut SAS · Administración</div><h1 class="vc-hi">¡Hola Vico! ☀️</h1><p class="vc-sub">Tu día, tu semana y tu mes, todo en un solo lugar.</p></div>
 <div class="vc-legend"><span class="vc-chip c-rut">Todos los días</span><span class="vc-chip c-ext">Semanal</span><span class="vc-chip c-mes">Mensual</span><span class="vc-chip c-mia">Agregada por mí</span></div></header>
 <section class="vc-card"><div class="vc-row"><div><div class="vc-eyebrow" id="vcEyebrow">Hoy</div><h2 id="vcTitle">—</h2></div>
 <div class="vc-nav"><button class="vc-btn" id="vcPrev">←</button><button class="vc-btn" id="vcHoy">Hoy</button><button class="vc-btn" id="vcNext">→</button><button class="vc-btn pri" id="vcOpenAdd">+ Agregar tarea</button></div></div>
@@ -81,15 +81,15 @@ const HTML=`
 <label class="wide">Detalle<textarea id="vcbTexto" placeholder="Qué se habló, qué hay que hacer, con quién…"></textarea></label>
 <div class="vc-acts wide"><button class="vc-btn pri" type="submit">Guardar en el bloc</button><span class="vc-status" id="vcbStatus"></span></div></form>
 <div id="vcBList"></div></section>
-<section class="vc-card"><div class="vc-row"><div><h2>Cuando pase</h2><p class="vc-sub">Avisos sin fecha fija: un toque y se agrega a hoy.</p></div><div class="vc-nav"><button class="vc-btn mia" id="vcNuevoProd">Llegó un producto nuevo</button></div></div>
+<section class="vc-card"><div class="vc-row"><div><h2>⚡ Cuando pase</h2><p class="vc-sub">Avisos sin fecha fija: un toque y se agrega a hoy.</p></div><div class="vc-nav"><button class="vc-btn mia" id="vcNuevoProd">Llegó un producto nuevo</button></div></div>
 <p class="vc-note">Agrega: “Producto nuevo: cargar en lista de compra y de venta + agregar acciones comerciales”.</p></section>
-<section style="display:grid;gap:12px"><div><h2>Semana tipo</h2><p class="vc-sub">En gris lo de todos los días; en azul lo propio de cada día.</p></div><div class="vc-semana" id="vcSemana"></div></section>
+<section style="display:grid;gap:12px"><div><h2>📆 Semana tipo</h2><p class="vc-sub">En gris lo de todos los días; en azul lo propio de cada día.</p></div><div class="vc-semana" id="vcSemana"></div></section>
 <section style="display:grid;gap:12px"><div class="vc-row"><h2 id="vcMesTitle">—</h2><div class="vc-nav"><button class="vc-btn" id="vcPrevM">←</button><button class="vc-btn" id="vcThisM">Este mes</button><button class="vc-btn" id="vcNextM">→</button></div></div>
 <div class="vc-mesitems" id="vcMesItems"></div><div class="vc-calscroll"><div class="vc-cal" id="vcCal"></div></div>
 <p class="vc-note">Tocá un día para verlo arriba y agregarle tareas. “Primera semana” = días 1 al 7. Lo mensual que no se tilda en su fecha sigue apareciendo como atrasado. Pagos a Nati y Leo, a Marcos Logística y viáticos: si cae feriado o fin de semana, pasan al día hábil siguiente. Si un día es feriado, sus tareas semanales pasan al día hábil siguiente. Las tareas que agregás, si caen fin de semana, pasan al viernes anterior.</p></section>
-<section class="vc-card"><div class="vc-row"><div><h2>Notas y reuniones</h2><p class="vc-sub">Todo lo que anotaste en las tareas, lo más nuevo primero.</p></div>
+<section class="vc-card"><div class="vc-row"><div><h2>🗒️ Notas y reuniones</h2><p class="vc-sub">Todo lo que anotaste en las tareas, lo más nuevo primero.</p></div>
 <select class="vc-filtro" id="vcFiltro"><option value="todas">Todas</option><option value="reu">Solo reuniones</option><option value="pend">Con algo para hacer pendiente</option></select></div><ul class="vc-notas" id="vcNotas"></ul></section>
-<section class="vc-card"><h2>Mis tareas agregadas</h2><ul class="vc-mias" id="vcMias"></ul></section>`;
+<section class="vc-card"><h2>⭐ Mis tareas agregadas</h2><ul class="vc-mias" id="vcMias"></ul></section>`;
 
 window.verVictoria = async function(c){
  const R=document.createElement('div');R.className='vc';R.innerHTML=HTML;
@@ -158,7 +158,7 @@ const saveBloc=(id,b)=>{BLOC={...BLOC,[id]:b};renderAll();return guardar('bloc',
 
  function renderHoy(force){
   if(editing&&!force)return;
-  $('vcEyebrow').textContent=+cur===+today?"Hoy":"Día seleccionado";
+  $('vcEyebrow').textContent=+cur===+today?"✨ Hoy":"📅 Día seleccionado";
   $('vcTitle').textContent=DIAS[cur.getDay()]+" "+cur.getDate()+" de "+MESES[cur.getMonth()];
   const box=$('vcList'),bar=$('vcBar');
   if(isWE(cur)){box.innerHTML='<p class="vc-note">Fin de semana: no hay tareas.</p>';bar.style.width="0";return}
