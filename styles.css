@@ -220,3 +220,22 @@ details.tarjeta summary{cursor:pointer;font-weight:600}
 .pj-res{display:flex;justify-content:space-between;align-items:baseline;padding:12px;border-radius:8px;margin-top:8px;font-size:15px}.pj-res b{font-size:22px}.pj-res.p{background:#e3f3ea}.pj-res.n{background:#fbe6e3}
 .pj-tw{overflow-x:auto}.pj table{width:100%;border-collapse:collapse;font-size:13px}.pj th{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:#6b7790;text-align:right;padding:6px 8px;border-bottom:1px solid #e2e6ee}.pj th:first-child,.pj td:first-child{text-align:left}.pj td{padding:7px 8px;border-bottom:1px solid #eef1f7;text-align:right}.pj tr.tot td{font-weight:600;background:#f5f7fb}.pj small{color:#6b7790;font-weight:400}.pj .dot{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px}
 .pj .mal{color:#b4362b}.pj .bien{color:#1e7f4f}.pj-card.iva{border-top:3px solid #16233f}.pj-ivah{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:12px}.pj-ivah>div{background:#f5f7fb;border-radius:8px;padding:10px 12px;display:grid;gap:2px}.pj-ivah span{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:#6b7790}.pj-ivah b{font-size:19px}@media (max-width:700px){.pj-ivah{grid-template-columns:minmax(0,1fr)}}
+
+/* Calendario de Victoria: más lindo */
+.vc{--sh:0 1px 2px rgba(25,20,30,.06),0 6px 18px rgba(25,20,30,.06);gap:20px}
+.vc-card{box-shadow:var(--sh);border-radius:16px;padding:20px}
+.vc-card:first-of-type,.vc-head+.vc-card{border-top:4px solid var(--accent)}
+.vc h2{font-size:20px;letter-spacing:-.01em}.vc-head{padding:18px 20px;border-radius:16px;background:linear-gradient(120deg,#7a3b5c,#a55a82);color:#fff}
+.vc-head .vc-eyebrow,.vc-head .vc-sub{color:rgba(255,255,255,.85)}.vc-head .vc-chip{background:rgba(255,255,255,.18)!important;color:#fff!important}
+.vc #vcTitle{font-size:24px}.vc-prog{height:8px;border-radius:4px}.vc-prog>div{background:linear-gradient(90deg,#7a3b5c,#d58bb0)}
+.vc ol.check li{border:1px solid transparent;border-radius:10px}.vc ol.check li:hover{border-color:var(--line)}
+.vc-btn{border-radius:10px;padding:6px 13px}.vc-btn.pri{box-shadow:0 2px 6px rgba(122,59,92,.3)}
+.vc .cell{border-radius:10px;transition:transform .1s,box-shadow .1s}.vc .cell:hover{transform:translateY(-1px);box-shadow:var(--sh)}
+.vc .col{border-radius:12px;box-shadow:var(--sh)}
+.vc-seg{display:flex;flex-wrap:wrap;gap:6px}.vc-seg button{width:auto;background:var(--bg);color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:5px 13px;font-size:13px;cursor:pointer}.vc-seg button.on{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+.vc-bloc{border-top:4px solid #3d5a8a!important}.vc-badd{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:14px!important;border-top:1px solid var(--line)}
+.vc-bl{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.vc-bl li{display:flex;align-items:flex-start;gap:12px;background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--muted);border-radius:12px;padding:10px 8px 10px 12px}
+.vc-bl li.bl-hacer{border-left-color:#1f6b52}.vc-bl li.bl-reunion{border-left-color:#3d5a8a}.vc-bl li.bl-nota{border-left-color:#b4561c}
+.vc-bl li.done .bl-t b{text-decoration:line-through;color:var(--muted)}
+.vc-bl .bl-i{font-size:20px;line-height:1.3}.vc-bl .bl-c{flex:1;min-width:0;display:grid;gap:4px}.vc-bl .bl-x{white-space:pre-wrap;font-size:14px;color:var(--muted)}.vc-bl .bl-m{display:flex;gap:6px;flex-wrap:wrap}

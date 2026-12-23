@@ -73,6 +73,14 @@ const HTML=`
 <label>Se repite<select id="vcfRep"><option value="no">Solo este día</option><option value="mensual">Todos los meses</option></select></label>
 <label>Recordatorio<select id="vcfRec"><option value="">Sin recordatorio</option><option value="0">El mismo día</option><option value="1">1 día antes</option><option value="3">3 días antes</option><option value="7">1 semana antes</option></select></label>
 <div class="vc-acts wide"><button class="vc-btn pri" type="submit">Guardar</button><button class="vc-btn" type="button" id="vcCancelAdd">Cancelar</button><span class="vc-status" id="vcfStatus"></span></div></form></section>
+<section class="vc-card vc-bloc"><div class="vc-row"><div><h2>📝 Mi bloc de notas</h2><p class="vc-sub">Reuniones, cosas por hacer y apuntes sueltos. Lo que tiene fecha aparece también en el día.</p></div>
+<div class="vc-seg" id="vcBTabs"><button data-f="todo" class="on">Todo</button><button data-f="hacer">Por hacer</button><button data-f="sinfecha">Sin fecha</button><button data-f="reunion">Reuniones</button><button data-f="nota">Notas</button></div></div>
+<form class="vc-add vc-badd" id="vcBForm"><label>Tipo<select id="vcbTipo"><option value="hacer">✅ Para hacer / recordatorio (puede no tener fecha)</option><option value="reunion">🤝 Reunión</option><option value="nota">📝 Nota</option></select></label>
+<label class="wide">Título<input id="vcbTitulo" required maxlength="140" placeholder="Ej.: Reunión con el contador / Llamar a Nestlé"></label>
+<label>Fecha (dejala vacía si no tiene)<input type="date" id="vcbFecha"></label><label>Hora (opcional)<input type="time" id="vcbHora"></label>
+<label class="wide">Detalle<textarea id="vcbTexto" placeholder="Qué se habló, qué hay que hacer, con quién…"></textarea></label>
+<div class="vc-acts wide"><button class="vc-btn pri" type="submit">Guardar en el bloc</button><span class="vc-status" id="vcbStatus"></span></div></form>
+<div id="vcBList"></div></section>
 <section class="vc-card"><div class="vc-row"><div><h2>Cuando pase</h2><p class="vc-sub">Avisos sin fecha fija: un toque y se agrega a hoy.</p></div><div class="vc-nav"><button class="vc-btn mia" id="vcNuevoProd">Llegó un producto nuevo</button></div></div>
 <p class="vc-note">Agrega: “Producto nuevo: cargar en lista de compra y de venta + agregar acciones comerciales”.</p></section>
 <section style="display:grid;gap:12px"><div><h2>Semana tipo</h2><p class="vc-sub">En gris lo de todos los días; en azul lo propio de cada día.</p></div><div class="vc-semana" id="vcSemana"></div></section>
@@ -91,7 +99,7 @@ window.verVictoria = async function(c){
  const today=new Date();today.setHours(0,0,0,0);
  let cur=isWE(today)?nextBiz(today):new Date(today);
  let mView=new Date(today.getFullYear(),today.getMonth(),1);
- let CHECKS={},TAREAS=[],NOTAS={},editing=null;
+ let CHECKS={},TAREAS=[],NOTAS={},BLOC={},editing=null,bFiltro='todo';
  const live=()=>R.isConnected;
 
  // ── guardado en Supabase (tabla vic_datos: coleccion, id, data) ──
@@ -105,6 +113,8 @@ window.verVictoria = async function(c){
  async function addTarea(t){const id='t'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);TAREAS.push({...t,id});renderAll();await guardar('tareas',id,t)}
  async function delTarea(id){TAREAS=TAREAS.filter(t=>t.id!==id);renderAll();await borrar('tareas',id)}
 
+const saveBloc=(id,b)=>{BLOC={...BLOC,[id]:b};renderAll();return guardar('bloc',id,b)};
+ const delBloc=id=>{const x={...BLOC};delete x[id];BLOC=x;renderAll();return borrar('bloc',id)};
  // ── qué toca cada día ──
  function occurrence(t,y,m){
   if(t.repetir==="mensual"){const desde=parse(t.fecha);if(y*12+m<desde.getFullYear()*12+desde.getMonth())return null;return prevBiz(new Date(y,m,Math.min(t.dia,lastDay(y,m))))}
@@ -160,6 +170,15 @@ window.verVictoria = async function(c){
    for(const [docId,n] of pend){count(n.hecho);const late=n.recordar<k;
     html+='<li class="'+(n.hecho?"done":"")+'"><div class="line"><label><input type="checkbox" data-nota="'+esc(docId)+'"'+(n.hecho?" checked":"")+'><span class="txt">'+esc(n.pendiente)+'<small>De: '+esc(n.titulo)+' · '+kLabel(n.k)+'</small></span>'+(late&&!n.hecho?'<span class="badge b-late">Atrasado</span>':'<span class="badge b-mia">Nota</span>')+'</label></div></li>'}
    html+='</ol>'}
+  const bl=Object.entries(BLOC).filter(([,b])=>b.fecha&&(b.fecha===k||(+cur===+today&&b.tipo==='hacer'&&b.fecha<k&&!b.hecho))&&b.tipo!=='nota').sort((a,b)=>((a[1].hora||'99')<(b[1].hora||'99')?-1:1));
+  if(bl.length){html+='<div class="glabel">Del bloc de notas</div><ol class="check">';
+   for(const [bid,b] of bl){const esH=b.tipo==='hacer';if(esH)count(b.hecho);const late=esH&&b.fecha<k&&!b.hecho;
+    html+='<li class="'+(b.hecho?"done":"")+'"><div class="line"><label>'+(esH?'<input type="checkbox" data-bloc="'+esc(bid)+'"'+(b.hecho?" checked":"")+'>':'<span>🤝</span>')+'<span class="txt">'+esc(b.titulo)+(b.texto?'<small>'+esc(b.texto)+'</small>':'')+'</span>'+(late?'<span class="badge b-late">Atrasado</span>':b.hora?'<span class="time">'+esc(b.hora)+'</span>':'<span class="badge b-mia">'+(esH?'Para hacer':'Reunión')+'</span>')+'</label></div></li>'}
+   html+='</ol>'}
+  if(+cur===+today){const sf=Object.entries(BLOC).filter(([,b])=>b.tipo==='hacer'&&!b.fecha&&!b.hecho);
+   if(sf.length){html+='<div class="glabel">Pendientes sin fecha</div><ol class="check">';
+    for(const [bid,b] of sf){html+='<li><div class="line"><label><input type="checkbox" data-bloc="'+esc(bid)+'"><span class="txt">'+esc(b.titulo)+(b.texto?'<small>'+esc(b.texto)+'</small>':'')+'</span><span class="badge b-mia">Sin fecha</span></label></div></li>'}
+    html+='</ol>'}}
   html+='<div class="glabel">Todos los días</div><ol class="check">';
   for(const it of RUTINA){count(st[it.id]);html+=item(it.id,st[it.id],it.t,it.d,tm(it.h),k)}html+='</ol>';
   const ex=sortH(semanales(cur));
@@ -172,7 +191,7 @@ window.verVictoria = async function(c){
     html+=item(id,st[id],t.titulo,desc,(t.hora?tm(t.hora):'<span class="badge b-mia">Mía</span>'),k)}html+='</ol>'}
   box.innerHTML=html;bar.style.width=(total?done/total*100:0)+"%";
   box.querySelectorAll("input[type=checkbox]").forEach(i=>i.addEventListener("change",()=>{
-   if(i.dataset.nota){const n=NOTAS[i.dataset.nota];if(n)saveNota(i.dataset.nota,{...n,hecho:i.checked})}else setCheck(i.dataset.k,i.dataset.id,i.checked)}));
+   if(i.dataset.bloc){const b=BLOC[i.dataset.bloc];if(b)saveBloc(i.dataset.bloc,{...b,hecho:i.checked})}else if(i.dataset.nota){const n=NOTAS[i.dataset.nota];if(n)saveNota(i.dataset.nota,{...n,hecho:i.checked})}else setCheck(i.dataset.k,i.dataset.id,i.checked)}));
   box.querySelectorAll(".nb").forEach(b=>b.addEventListener("click",()=>{editing={k:b.dataset.k,id:b.dataset.id,t:b.dataset.t};renderHoy(true);const ta=$('vceTexto');if(ta)ta.focus()}));
   const ed=box.querySelector(".editor");
   if(ed)ed.addEventListener("click",async e=>{
@@ -195,6 +214,19 @@ window.verVictoria = async function(c){
   const ul=$('vcNotas');
   if(!list.length){ul.innerHTML='<p class="vc-note">'+(f==="todas"?"Todavía no hay notas. Tocá “+ Nota” o “+ Conclusiones” en cualquier tarea.":"No hay notas con este filtro.")+'</p>';return}
   ul.innerHTML=list.slice(0,60).map(n=>'<li><span class="meta">'+kLabel(n.k)+' · '+esc(n.titulo)+'</span>'+(n.texto?'<span class="tx">'+esc(n.texto)+'</span>':'')+(n.pendiente?'<span class="pd'+(n.hecho?" ok":"")+'">→ '+esc(n.pendiente)+(n.recordar?' ('+fmtCorto(parse(n.recordar))+')':'')+'</span>':'')+'</li>').join("");
+ }
+ const TI={hacer:['✅','Para hacer'],reunion:['🤝','Reunión'],nota:['📝','Nota']};
+ function renderBloc(){
+  R.querySelectorAll('#vcBTabs button').forEach(b=>b.classList.toggle('on',b.dataset.f===bFiltro));
+  let l=Object.entries(BLOC).filter(([,b])=>bFiltro==='todo'||(bFiltro==='sinfecha'?(!b.fecha&&b.tipo==='hacer'):b.tipo===bFiltro));
+  const rank=b=>b.tipo==='hacer'&&!b.hecho?0:b.tipo==='reunion'?1:b.tipo==='nota'?2:3;
+  l.sort((a,b)=>{const x=a[1],y=b[1];if(rank(x)!==rank(y))return rank(x)-rank(y);return(x.fecha||'9999')<(y.fecha||'9999')?-1:(x.fecha||'9999')>(y.fecha||'9999')?1:(x[1]&&0)||((y.creada||'')>(x.creada||'')?1:-1)});
+  const box=$('vcBList');
+  if(!l.length){box.innerHTML='<p class="vc-note">Todavía no hay nada acá. Elegí el tipo, escribí el título y guardá.</p>';return}
+  box.innerHTML='<ul class="vc-bl">'+l.map(([id,b])=>{const t=TI[b.tipo]||TI.nota,f=b.fecha?fmtCorto(parse(b.fecha)):'';
+   return '<li class="bl-'+b.tipo+(b.hecho?' done':'')+'"><span class="bl-i">'+t[0]+'</span><div class="bl-c"><div class="bl-t">'+(b.tipo==='hacer'?'<input type="checkbox" data-bid="'+esc(id)+'"'+(b.hecho?' checked':'')+'> ':'')+'<b>'+esc(b.titulo)+'</b></div>'+(b.texto?'<div class="bl-x">'+esc(b.texto)+'</div>':'')+'<div class="bl-m"><span class="badge b-mia">'+t[1]+'</span>'+(f?'<span class="badge b-mes">'+f+(b.hora?' · '+esc(b.hora):'')+'</span>':'')+'</div></div><button class="del" data-bdel="'+esc(id)+'">×</button></li>'}).join('')+'</ul>';
+  box.querySelectorAll('input[data-bid]').forEach(i=>i.addEventListener('change',()=>{const b=BLOC[i.dataset.bid];if(b)saveBloc(i.dataset.bid,{...b,hecho:i.checked})}));
+  box.querySelectorAll('[data-bdel]').forEach(b=>b.addEventListener('click',()=>{if(confirmDel(b))delBloc(b.dataset.bdel)}));
  }
  function renderReminders(){
   const out=[];
@@ -236,7 +268,7 @@ window.verVictoria = async function(c){
    return '<li><span><b>'+esc(t.titulo)+'</b><small>'+esc(cuando)+(t.hora?" · "+esc(t.hora):"")+(t.rec!==""&&t.rec!=null?" · recordatorio "+recTxt(t.rec):"")+'</small></span><button class="del" data-id="'+esc(t.id)+'">×</button></li>'}).join("");
   ul.querySelectorAll(".del").forEach(b=>b.addEventListener("click",()=>{if(confirmDel(b))delTarea(b.dataset.id)}));
  }
- function renderAll(){if(!live())return;renderHoy();renderReminders();renderMes();renderMias();renderNotas()}
+ function renderAll(){if(!live())return;renderHoy();renderBloc();renderReminders();renderMes();renderMias();renderNotas()}
 
  // ── controles ──
  function step(n){editing=null;do{cur.setDate(cur.getDate()+n)}while(isWE(cur));if(cur.getMonth()!==mView.getMonth()||cur.getFullYear()!==mView.getFullYear())mView=new Date(cur.getFullYear(),cur.getMonth(),1);renderAll()}
@@ -262,6 +294,12 @@ window.verVictoria = async function(c){
   catch(err){b.textContent="No se pudo agregar"}
   setTimeout(()=>{b.disabled=false;b.textContent="Llegó un producto nuevo"},2500)};
 
+ R.querySelectorAll('#vcBTabs button').forEach(b=>b.onclick=()=>{bFiltro=b.dataset.f;renderBloc()});
+ $('vcBForm').addEventListener('submit',async e=>{e.preventDefault();const titulo=$('vcbTitulo').value.trim();if(!titulo)return;
+  const id='b'+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
+  const b={tipo:$('vcbTipo').value,titulo,texto:$('vcbTexto').value.trim(),fecha:$('vcbFecha').value||'',hora:$('vcbHora').value||'',hecho:false,creada:new Date().toISOString()};
+  const st=$('vcbStatus');st.textContent='Guardando…';
+  try{await saveBloc(id,b);st.textContent='Guardado ✓';$('vcBForm').reset();setTimeout(()=>{if(st.isConnected)st.textContent=''},2000)}catch(err){st.textContent='No se pudo guardar. Probá de nuevo.'}});
  renderSemana();renderAll();
  const r=await sb.from('vic_datos').select('coleccion,id,data');
  if(!live())return;
@@ -269,6 +307,7 @@ window.verVictoria = async function(c){
  for(const x of r.data||[]){
   if(x.coleccion==='checks')CHECKS[x.id]=(x.data||{}).v||{};
   else if(x.coleccion==='notas')NOTAS[x.id]=x.data||{};
+  else if(x.coleccion==='bloc')BLOC[x.id]=x.data||{};
   else if(x.coleccion==='tareas')TAREAS.push({...x.data,id:x.id});
  }
  renderAll();
