@@ -153,7 +153,7 @@ const CARPETA_VENTAS = '1e5zb2Brmo4jV3-EDNshITUjcaopCB07-';
 function deudaAlDia() {
   if (window._deudaAlDia || !esJefa()) return window._deudaAlDia || Promise.resolve();
   const importar = () => new Promise(ok => {
-    const fr = el('iframe', { src: 'cobranzas.html?v=99&solo=importar', style: 'display:none' });
+    const fr = el('iframe', { src: 'cobranzas.html?v=100&solo=importar', style: 'display:none' });
     const fin = () => { window.removeEventListener('message', on); fr.remove(); ok(); };
     const on = async e => {
       if (e.origin !== location.origin) return;
@@ -475,7 +475,22 @@ async function indicadoresInicio(box) {
   const nv = [0, 1, 2].map(() => { const e = el('div', { class: 'ini-kpi vacio' }, el('small', {}, 'Cargando…')); g2.append(e); return e; }); g2.append(cl); indicadoresVentas(nv, tarj, M);
   (async () => {
     try {
-      const u = await sb.from('ped_control').select('fecha,d').order('fecha', { ascending: false }).limit(1);
+      const u = await sb.from('ped_control').select('fecha,d,r').order('fecha', { ascending: false }).limit(1);
+      // Se actualiza solo: si el script (donde la tarea de la PC deja cada control) tiene algo más nuevo, se guarda acá, sin pedir ingreso de Google.
+      try {
+        const h = herramientas.find(x => x.id === 'pedidos');
+        if (h && h.url && typeof datosScript === 'function') {
+          const sd = await datosScript(h);
+          if (sd && sd.fecha && !sd.error) {
+            const ult = u.data && u.data[0], sig = JSON.stringify(sd).length;
+            if (!ult || sd.fecha > ult.fecha || (sd.fecha === ult.fecha && !(ult.r && ult.r.fuente === 'tarea') && (!ult.r || ult.r.sig !== sig))) {
+              const r = { arca: (sd.arca || []).length, tipo: (sd.cambiarTipo || []).length, cc: (sd.ctacte || []).length, deud: (sd.deudores || []).length, ped: Number(sd.pedidos) || 0, cli: Number(sd.clientes) || 0, sig, fuente: 'script' };
+              const up = await sb.from('ped_control').upsert({ fecha: sd.fecha, d: sd, r, ts: new Date().toISOString() });
+              if (!up.error) u.data = [{ fecha: sd.fecha, d: sd, r }];
+            }
+          }
+        }
+      } catch (e) { console.warn('control desde script', e); }
       const g = await sb.from('ped_gest').select('k,e');
       if (!u.data || !u.data.length) throw 0;
       const dd = u.data[0].d || {}, G = {}; (g.data || []).forEach(x => G[x.k] = x.e);
