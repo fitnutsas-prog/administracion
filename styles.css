@@ -259,3 +259,5 @@ details.tarjeta summary{cursor:pointer;font-weight:600}
 .vc-bl li{box-shadow:0 2px 8px rgba(0,0,0,.04)}.vc-bl li.bl-hacer{background:#f3fcf8}.vc-bl li.bl-reunion{background:#f3f8ff}.vc-bl li.bl-nota{background:#fff8f0}
 .vc-bl li.bl-hacer{border-left-color:#14a37f}.vc-bl li.bl-reunion{border-left-color:#2f7de1}.vc-bl li.bl-nota{border-left-color:#f08a24}
 .vc .rem{background:#fff0dc;color:#b4540b;border-radius:12px}
+
+.obj-mov{margin:6px 0 2px;font-size:15px;font-weight:700}.obj-mov.cerca{color:#1a7f4b}.obj-mov.lejos{color:#b3261e}

@@ -23,50 +23,87 @@ const hoyIso = () => (typeof iso === 'function' ? iso(new Date()) : new Date().t
 
 // Objetivo automático: bajar la deuda total de cuentas corrientes hasta la meta. Sale solo de Cobranzas por Vendedor (cob_hist y META_TOTAL).
 const fM = n => '$ ' + (Math.abs(n) >= 1e6 ? nf.format(Math.round(Math.abs(n) / 1e5) / 10) + ' M' : Math.round(Math.abs(n)).toLocaleString('es-AR'));
-async function objetivoDeuda(mes, ref){
+// Un objetivo cargado a mano sobre la deuda en pesos (ej. "Bajar cuentas corrientes", 140.000.000) también se calcula solo:
+// la meta es la deuda a la que se quiere llegar, y "actual" (opcional) es la deuda con la que arrancó el mes.
+const sinTilde = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+const esDeuda = o => o.tipo === 'numero' && Number(o.meta) >= 1e6 && /deuda|cuentas? corrientes?|cta.? ?c(te|orriente)/.test(sinTilde(o.titulo));
+async function serieDeuda(mes, ref){
   const antes = new Date(ref.getFullYear(), ref.getMonth() - 1, 1);
   const desde = antes.getFullYear() + '-' + String(antes.getMonth() + 1).padStart(2, '0') + '-01';
-  const [h, c] = await Promise.all([sb.from('cob_hist').select('fecha,x').gte('fecha', desde).order('fecha'), sb.from('cob_config').select('valor').eq('clave', 'META_TOTAL').maybeSingle()]);
+  const [h, c] = await Promise.all([sb.from('cob_hist').select('fecha,x').gte('fecha', desde).order('fecha').limit(5000), sb.from('cob_config').select('valor').eq('clave', 'META_TOTAL').maybeSingle()]);
   if (h.error || !(h.data || []).length) return null;
   const por = {};
-  h.data.forEach(r => { const o = por[r.fecha] || (por[r.fecha] = { fecha: r.fecha, total: 0, vencido: 0 }); o.total += +(r.x && r.x.total) || 0; o.vencido += +(r.x && r.x.vencido) || 0; });
-  const serie = Object.values(por).sort((a, b) => a.fecha < b.fecha ? -1 : 1);
+  h.data.forEach(r => { por[r.fecha] = (por[r.fecha] || 0) + (+(r.x && r.x.total) || 0); });
+  const serie = Object.keys(por).sort().filter(f => f.slice(0, 7) <= mes).map(fecha => ({ fecha, total: por[fecha] }));
+  return serie.length ? { serie, meta: Number(c.data && c.data.valor) || 150e6 } : null;
+}
+function objetivoDeuda(datos, mes, ref, o){
+  const serie = datos.serie, meta = o ? Number(o.meta) : datos.meta;
   const delMes = serie.filter(x => x.fecha.slice(0, 7) === mes), previos = serie.filter(x => x.fecha.slice(0, 7) < mes);
   const fin = delMes[delMes.length - 1] || serie[serie.length - 1];
-  const ini = previos[previos.length - 1] || delMes[0];
-  const meta = Number(c.data && c.data.valor) || 150e6;
+  const manual = o && Number(o.actual) >= 1e6 ? Number(o.actual) : 0;
+  const ini = manual ? { total: manual, txt: 'Arrancamos el mes' } : (x => ({ total: x.total, txt: 'El ' + fAR(x.fecha) + ' arrancamos' }))(previos[previos.length - 1] || delMes[0]);
+  const ant = serie[serie.indexOf(fin) - 1];
   const bajo = ini.total - fin.total, total = ini.total - meta;
-  const pct = total > 0 ? Math.max(0, Math.min(100, Math.round(100 * bajo / total))) : (fin.total <= meta ? 100 : 0);
-  const falta = Math.max(0, fin.total - meta), rest = habilesRestantes(ref), ritmo = falta > 0 && rest > 0 ? falta / rest : 0;
-  const pts = serie.slice(-8), max = Math.max(...pts.map(x => x.total), meta), min = Math.min(...pts.map(x => x.total), meta) * 0.97;
+  const falta = Math.max(0, fin.total - meta);
+  const pct = falta === 0 ? 100 : total > 0 ? Math.max(0, Math.min(99, Math.round(100 * bajo / total))) : 0;
+  const rest = habilesRestantes(ref), ritmo = falta > 0 && rest > 0 ? falta / rest : 0;
   const card = el('div', { class: 'obj' + (pct >= 100 ? ' ok' : '') });
-  card.append(el('div', { class: 'obj-top' }, el('b', { class: 'obj-t' }, '💳 Bajar la deuda de cuentas corrientes hasta la meta'), el('span', { class: 'obj-pct' }, pct + '%')),
+  card.append(el('div', { class: 'obj-top' }, el('b', { class: 'obj-t' }, '💳 ' + (o ? o.titulo : 'Bajar la deuda de cuentas corrientes hasta la meta')), el('span', { class: 'obj-pct' }, pct + '%')),
     el('div', { class: 'obj-bar' }, el('div', { style: 'width:' + pct + '%' })),
-    el('p', { class: 'obj-d' }, `Deuda hoy ${fM(fin.total)} (al ${fAR(fin.fecha)}). Meta ${fM(meta)}. ` + (falta > 0 ? `Nos faltan ${fM(falta)}.` : `Meta cumplida, ${fM(meta - fin.total)} por debajo.`)),
-    el('p', { class: 'obj-f' }, `${bajo > 1 ? `Desde el cierre anterior (${fM(ini.total)}) bajó ${fM(bajo)}. ` : bajo < -1 ? `Desde el cierre anterior (${fM(ini.total)}) subió ${fM(-bajo)}. ` : ''}${frase(pct)}` + (ritmo ? ` Quedan ${rest} días hábiles: hay que bajar unos ${fM(ritmo)} por día.` : '')),
-    el('div', { class: 'obj-spark', title: 'Deuda total en los últimos cortes' }, pts.map(x => el('div', { class: 'sp', title: fAR(x.fecha) + ': ' + fM(x.total) }, el('i', { style: 'height:' + Math.round(20 + 80 * (x.total - min) / Math.max(1, max - min)) + '%' }), el('small', {}, fAR(x.fecha))))),
-    el('p', { class: 'fuente' }, 'Se actualiza solo con Cobranzas por Vendedor: cada corte de deuda queda guardado y la meta es la de esa pantalla.'));
+    el('p', { class: 'obj-d' }, `Hoy nos deben ${fM(fin.total)} y queremos llegar a ${fM(meta)}. ` + (falta > 0 ? `Falta bajar ${fM(falta)}.` : `¡Meta cumplida! Estamos ${fM(meta - fin.total)} por debajo.`)));
+  if (ant) {
+    const dif = fin.total - ant.total, igual = Math.abs(dif) < 5e4;
+    card.append(el('p', { class: 'obj-mov ' + (igual ? '' : dif < 0 ? 'cerca' : 'lejos') }, igual ? `➖ Igual que el ${fAR(ant.fecha)}.`
+      : dif < 0 ? `✅ Nos acercamos: bajó ${fM(dif)} desde el ${fAR(ant.fecha)}.` : `⚠️ Nos alejamos: subió ${fM(dif)} desde el ${fAR(ant.fecha)}.`));
+  }
+  card.append(el('p', { class: 'obj-f' }, (Math.abs(bajo) >= 5e4 ? `${ini.txt} en ${fM(ini.total)}: en el mes ${bajo > 0 ? 'bajó' : 'subió'} ${fM(bajo)}. ` : '') + (ritmo ? `Quedan ${rest} días hábiles: hay que bajar unos ${fM(ritmo)} por día.` : '')));
+  const pts = serie.slice(0, serie.indexOf(fin) + 1).slice(-8), max = Math.max(...pts.map(x => x.total)), min = Math.min(...pts.map(x => x.total), meta) * 0.97;
+  card.append(el('div', { class: 'obj-spark', title: 'Deuda total en los últimos Excel' }, pts.map(x => el('div', { class: 'sp', title: fAR(x.fecha) + ': ' + fM(x.total) }, el('i', { style: 'height:' + Math.round(20 + 80 * (x.total - min) / Math.max(1, max - min)) + '%' }), el('small', {}, fAR(x.fecha))))),
+    el('p', { class: 'fuente' }, `Se actualiza solo con el Excel de gestión de cobranzas de Drive (último: ${fAR(fin.fecha)}).`));
   return card;
 }
 
 window.cartelObjetivos = async function(box, mes, ref){
-  const [r, auto0, off] = await Promise.all([sb.from('cal_objetivos').select('*').eq('mes', mes).eq('activo', true).order('id'), objetivoDeuda(mes, ref).catch(() => null), sb.from('cal_aviso').select('texto').eq('k', 'obj-deuda-off')]);
+  const [r, deuda, off] = await Promise.all([sb.from('cal_objetivos').select('*').eq('mes', mes).eq('activo', true).order('id'), serieDeuda(mes, ref).catch(() => null), sb.from('cal_aviso').select('texto').eq('k', 'obj-deuda-off')]);
   const sinTabla = !!r.error;
-  const norm = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  const norm = sinTilde;
   // si un objetivo se cargó dos veces (mismo título), se muestra una sola vez
   const vistos = new Set(), todos = r.data || [], lista = todos.filter(o => { const k = norm(o.titulo); if (vistos.has(k)) return false; vistos.add(k); return true; });
   // el objetivo automático de deuda no se repite si ya hay uno cargado a mano sobre lo mismo, y se puede quitar
   const autoOculto = !!(off.data && off.data[0] && off.data[0].texto === mes) || lista.some(o => /deuda|cuentas? corrientes?/.test(norm(o.titulo)));
-  const auto = auto0 && !autoOculto ? auto0 : null;
+  const auto = deuda && !autoOculto ? objetivoDeuda(deuda, mes, ref) : null;
   if (auto && esJefa()) auto.append(el('div', { class: 'obj-acc' }, el('button', { class: 'sec mini', onclick: async e => { if (!confirm('¿Sacar este objetivo del mes? Se puede cargar uno propio con "+ Objetivo".')) return; e.target.disabled = true;
     const x = await sb.from('cal_aviso').upsert({ k: 'obj-deuda-off', texto: mes, por: '', ts: new Date().toISOString() }); if (x.error) { e.target.disabled = false; return alert('No se pudo quitar: ' + x.error.message); } refresco(); } }, 'Quitar')));
-  const refresco = () => { box.replaceChildren(); window.cartelObjetivos(box, mes, ref); };
+  const refresco = () => { box.replaceChildren(); return window.cartelObjetivos(box, mes, ref); };
+  // Al abrir (jefa) se fija si en Drive hay un Excel de deuda más nuevo, lo carga y vuelve a dibujar si cambió algo.
+  const ultimo = s => { const x = s && s.serie[s.serie.length - 1]; return x ? x.fecha + '|' + x.total : ''; };
+  const siCambio = async () => { const n = await serieDeuda(mes, ref).catch(() => null); if (n && ultimo(n) !== ultimo(deuda) && box.isConnected && !box.querySelector('.obj-form')) { await refresco(); return true; } return false; };
+  if (!box._drive && esJefa() && typeof deudaAlDia === 'function') { box._drive = true; deudaAlDia().then(siCambio).catch(() => {}); }
+  const botonDrive = () => el('button', { class: 'sec mini', onclick: async e => {
+    const b = e.target; b.disabled = true; b.textContent = 'Buscando en Drive…';
+    try {
+      const g = await sb.from('cob_config').select('valor').eq('clave', 'GOOGLE_CLIENT_ID').maybeSingle();
+      await googleToken(g.data.valor, true); window._deudaAlDia = null; await deudaAlDia();
+      if (!await siCambio()) { b.textContent = 'Ya está el último Excel'; }
+    } catch (_) { b.disabled = false; b.textContent = 'No pude entrar a Drive, probar de nuevo'; }
+  } }, '↻ Buscar Excel nuevo');
   const guardar = async (o, cambios) => {
     const x = await sb.from('cal_objetivos').update(cambios).eq('id', o.id);
     if (x.error) { alert('No se pudo guardar: ' + x.error.message); return false; }
     return true;
   };
+  const acciones = o => el('div', { class: 'obj-acc' }, esDeuda(o) && typeof deudaAlDia === 'function' ? botonDrive() : null,
+      el('button', { class: 'sec mini', onclick: () => formulario(o) }, 'Editar objetivo'),
+      el('button', { class: 'sec mini', onclick: async e => { if (!confirm('¿Quitar este objetivo? El historial queda guardado.')) return; e.target.disabled = true;
+        const x = await sb.from('cal_objetivos').update({ activo: false }).eq('mes', mes).in('id', todos.filter(q => norm(q.titulo) === norm(o.titulo)).map(q => q.id));
+        if (x.error) { e.target.disabled = false; return alert('No se pudo quitar: ' + x.error.message); } refresco(); } }, 'Quitar'));
   const dibujar = o => {
+    if (esDeuda(o)) {
+      const card = deuda ? objetivoDeuda(deuda, mes, ref, o) : el('div', { class: 'obj' }, el('b', { class: 'obj-t' }, '💳 ' + o.titulo), el('p', { class: 'obj-f' }, `Meta: llegar a ${fM(Number(o.meta))}. Todavía no hay ningún Excel de deuda cargado.`));
+      if (esJefa()) card.append(acciones(o));
+      return card;
+    }
     const esNum = o.tipo === 'numero';
     const pasos = o.pasos || [], hist = o.hist || [];
     const meta = Number(o.meta) || 0, actual = Number(o.actual) || 0;
@@ -101,11 +138,7 @@ window.cartelObjetivos = async function(box, mes, ref){
     }
     if (hist.length) card.append(el('details', { class: 'obj-h' }, el('summary', {}, 'Historial del avance (' + hist.length + ')'),
       hist.slice().reverse().slice(0, 15).map(h => el('div', { class: 'obj-hl' }, `${fAR(h.f)} · ` + (h.d != null ? `${h.d > 0 ? '+' : ''}${nf.format(h.d)} (de ${nf.format(h.de)} a ${nf.format(h.a)})` : '') + (h.nota ? ` ${h.nota}` : '') + (h.por ? ` · ${h.por}` : '')))));
-    if (esJefa()) card.append(el('div', { class: 'obj-acc' },
-      el('button', { class: 'sec mini', onclick: () => formulario(o) }, 'Editar objetivo'),
-      el('button', { class: 'sec mini', onclick: async e => { if (!confirm('¿Quitar este objetivo? El historial queda guardado.')) return; e.target.disabled = true;
-        const x = await sb.from('cal_objetivos').update({ activo: false }).eq('mes', mes).in('id', todos.filter(q => norm(q.titulo) === norm(o.titulo)).map(q => q.id));
-        if (x.error) { e.target.disabled = false; return alert('No se pudo quitar: ' + x.error.message); } refresco(); } }, 'Quitar')));
+    if (esJefa()) card.append(acciones(o));
     return card;
   };
   function formulario(o){
@@ -115,7 +148,7 @@ window.cartelObjetivos = async function(box, mes, ref){
     if (o) tipo.value = o.tipo; if (!nuevo) tipo.disabled = true;
     const meta = el('input', { type: 'number', step: 'any', placeholder: 'Meta (ej. 40)', value: o && o.meta != null ? o.meta : '' });
     const unidad = el('input', { placeholder: 'Unidad (ej. cuentas corrientes)', value: o ? (o.unidad || '') : '' });
-    const actual = el('input', { type: 'number', step: 'any', placeholder: 'Llevamos hasta hoy', value: o && o.actual != null ? o.actual : '' });
+    const actual = el('input', { type: 'number', step: 'any', placeholder: o && esDeuda(o) ? 'Deuda al arrancar el mes (opcional)' : 'Llevamos hasta hoy', value: o && o.actual != null && !(esDeuda(o) && !Number(o.actual)) ? o.actual : '' });
     const pasosT = el('textarea', { rows: 4, placeholder: 'Un paso por línea' }, o && o.pasos ? o.pasos.map(p => p.t).join('\n') : '');
     const numBox = el('div', { class: 'form-linea' }, meta, unidad, actual), pasBox = el('div', {}, pasosT);
     const mostrar = () => { numBox.style.display = tipo.value === 'numero' ? '' : 'none'; pasBox.style.display = tipo.value === 'pasos' ? '' : 'none'; };
