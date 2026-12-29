@@ -1,4 +1,4 @@
--- Ventas, bonificaciones, costo y detalle por producto (versión 2: se puede volver a correr aunque ya hayas corrido la anterior): Supabase consulta la API de Chess (ventas detalladas) y guarda un resumen por día y empresa.
+-- Ventas, bonificaciones, costo y detalle por producto (versión 3, con kilos y el mes anterior: se puede volver a correr aunque ya hayas corrido la anterior, no borra nada): Supabase consulta la API de Chess (ventas detalladas) y guarda un resumen por día y empresa.
 -- Requiere haber corrido antes sql/chess.sql (usa la misma tabla chess_secreto con el usuario de Chess). No lleva claves.
 create table if not exists public.chess_ventas_dia (
   fecha date not null,
@@ -14,6 +14,7 @@ create table if not exists public.chess_ventas_dia (
   ts timestamptz default now(),
   primary key (fecha, empresa)
 );
+alter table public.chess_ventas_dia add column if not exists kilos numeric;   -- kilos vendidos (devoluciones restan); vacío = día guardado antes de la versión 3, se vuelve a pedir solo
 alter table public.chess_ventas_dia enable row level security;
 drop policy if exists chess_ventas_dia_r on public.chess_ventas_dia;
 create policy chess_ventas_dia_r on public.chess_ventas_dia for select to authenticated
@@ -35,6 +36,7 @@ create table if not exists public.chess_ventas_art (
   sin_costo numeric default 0,
   primary key (fecha, empresa, id_articulo)
 );
+alter table public.chess_ventas_art add column if not exists kilos numeric;
 alter table public.chess_ventas_art enable row level security;
 drop policy if exists chess_ventas_art_r on public.chess_ventas_art;
 create policy chess_ventas_art_r on public.chess_ventas_art for select to authenticated
@@ -55,6 +57,20 @@ $f$;
 revoke all on function public.chess_margen(date, date) from public, anon;
 grant execute on function public.chess_margen(date, date) to authenticated;
 
+-- Kilos y venta por día (y kilos por proveedor) de un período: lo usa "Este mes contra el anterior" del Inicio
+create or replace function public.chess_kilos(p_desde date, p_hasta date) returns jsonb
+language sql security definer set search_path = public as $f$
+  select case when exists (select 1 from perfiles where id = auth.uid() and rol in ('jefa','pasante')) then jsonb_build_object(
+    'dias', (select coalesce(jsonb_agg(to_jsonb(t) order by t.fecha), '[]'::jsonb) from (
+      select fecha, sum(kilos) as kilos, bool_and(kilos is not null) as listo, sum(case when empresa = 2 then final else neto end) as venta
+      from chess_ventas_dia where fecha between p_desde and p_hasta group by fecha) t),
+    'prov', (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from (
+      select fecha, coalesce(nullif(proveedor, ''), 'Otros') as proveedor, sum(kilos) as kilos
+      from chess_ventas_art where fecha between p_desde and p_hasta and id_articulo > 0 and kilos <> 0 group by 1, 2) t)) end
+$f$;
+revoke all on function public.chess_kilos(date, date) from public, anon;
+grant execute on function public.chess_kilos(date, date) to authenticated;
+
 create or replace function public.chess_ventas_actualizar() returns jsonb
 language plpgsql security definer set search_path = public, extensions set statement_timeout = '150s' as $$
 declare
@@ -71,16 +87,15 @@ begin
   if r.status <> 200 then raise exception 'Chess no aceptó el usuario (%)', r.status; end if;
   ck := r.content::jsonb ->> 'sessionId';
   if ck is null then raise exception 'Chess no devolvió la sesión'; end if;
-  desde := date_trunc('month', hoy)::date;
-  if extract(day from hoy) <= 3 then desde := (date_trunc('month', hoy) - interval '1 month')::date; end if;
-  for d in select g::date from generate_series(desde, hoy, interval '1 day') g loop
+  desde := (date_trunc('month', hoy) - interval '1 month')::date;   -- este mes y el anterior, para poder comparar
+  for d in select g::date from generate_series(hoy, desde, interval '-1 day') g loop   -- primero lo más nuevo
     -- los días ya guardados no se piden de nuevo, salvo los últimos 2 (pueden cambiar)
-    if d < hoy - 1 and exists (select 1 from chess_ventas_art where fecha = d) then continue; end if;
+    if d < hoy - 1 and exists (select 1 from chess_ventas_dia where fecha = d and kilos is not null) then continue; end if;
     exit when n >= 20;  -- si faltan muchos días, el resto se completa en la próxima corrida
     j := chess_get(base || '/ventas/?fechaDesde=' || d || '&fechaHasta=' || d || '&empresas=1,2&detallado=true', ck);
     arr := coalesce(j -> 'dsReporteComprobantesApi' -> 'VentasResumen', '[]'::jsonb);
     delete from chess_ventas_dia where fecha = d;
-    insert into chess_ventas_dia (fecha, empresa, bruto, bonif, bonif_acc, neto, final, costo, sin_costo, lineas)
+    insert into chess_ventas_dia (fecha, empresa, bruto, bonif, bonif_acc, neto, final, costo, sin_costo, lineas, kilos)
     select d, (x ->> 'idEmpresa')::int,
       sum(coalesce((x ->> 'subtotalBruto')::numeric, 0)),
       sum(coalesce((x ->> 'subtotalBonificado')::numeric, 0)),
@@ -89,12 +104,13 @@ begin
       sum(coalesce((x ->> 'subtotalFinal')::numeric, 0)),
       sum(coalesce((x ->> 'preciocomprant')::numeric, 0) * coalesce((x ->> 'cantidadesTotal')::numeric, 0)),
       sum(case when x ->> 'preciocomprant' is null then coalesce((x ->> 'subtotalNeto')::numeric, 0) else 0 end),
-      count(*)
+      count(*),
+      sum(abs(coalesce((x ->> 'unimedtotal')::numeric, 0)) * case when x ->> 'idDocumento' ~ '^(DV|NC)' or coalesce((x ->> 'subtotalNeto')::numeric, 0) < 0 then -1 else 1 end)
     from jsonb_array_elements(arr) x
     where coalesce(x ->> 'anulado', 'NO') <> 'SI'
     group by 2;
     delete from chess_ventas_art where fecha = d;
-    insert into chess_ventas_art (fecha, empresa, id_articulo, articulo, proveedor, cant, bruto, bonif, neto, final, costo, sin_costo)
+    insert into chess_ventas_art (fecha, empresa, id_articulo, articulo, proveedor, cant, bruto, bonif, neto, final, costo, sin_costo, kilos)
     select d, (x ->> 'idEmpresa')::int, coalesce((x ->> 'idArticulo')::int, 0), max(x ->> 'dsArticulo'), max(x ->> 'proveedor'),
       sum(coalesce((x ->> 'cantidadesTotal')::numeric, 0)),
       sum(coalesce((x ->> 'subtotalBruto')::numeric, 0)),
@@ -102,13 +118,14 @@ begin
       sum(coalesce((x ->> 'subtotalNeto')::numeric, 0)),
       sum(coalesce((x ->> 'subtotalFinal')::numeric, 0)),
       sum(coalesce((x ->> 'preciocomprant')::numeric, 0) * coalesce((x ->> 'cantidadesTotal')::numeric, 0)),
-      sum(case when x ->> 'preciocomprant' is null then coalesce((x ->> 'subtotalNeto')::numeric, 0) else 0 end)
+      sum(case when x ->> 'preciocomprant' is null then coalesce((x ->> 'subtotalNeto')::numeric, 0) else 0 end),
+      sum(abs(coalesce((x ->> 'unimedtotal')::numeric, 0)) * case when x ->> 'idDocumento' ~ '^(DV|NC)' or coalesce((x ->> 'subtotalNeto')::numeric, 0) < 0 then -1 else 1 end)
     from jsonb_array_elements(arr) x
     where coalesce(x ->> 'anulado', 'NO') <> 'SI' and coalesce((x ->> 'idArticulo')::int, 0) > 0
     group by 2, 3;
     insert into chess_ventas_art (fecha, empresa, id_articulo) values (d, 0, 0);   -- marca: día ya consultado
     if not exists (select 1 from chess_ventas_dia where fecha = d) then
-      insert into chess_ventas_dia (fecha, empresa) values (d, 0);   -- día sin ventas: queda marcado como ya consultado
+      insert into chess_ventas_dia (fecha, empresa, kilos) values (d, 0, 0);   -- día sin ventas: queda marcado como ya consultado
     end if;
     n := n + 1;
   end loop;
@@ -117,7 +134,7 @@ end $$;
 revoke all on function public.chess_ventas_actualizar() from public, anon;
 grant execute on function public.chess_ventas_actualizar() to authenticated;
 
--- Probar ahora (tarda unos segundos; tiene que responder {"ok": true, ...}). Si dice que faltan días, correrlo otra vez.
+-- Probar ahora (tarda unos segundos; tiene que responder {"ok": true, ...}). Trae hasta 20 días por vez: los que falten del mes anterior los completa sola en las próximas horas.
 select public.chess_ventas_actualizar();
 
 -- Dejarlo automático: lunes a sábado, cada hora entre las 8 y las 20 hs (hora Argentina).

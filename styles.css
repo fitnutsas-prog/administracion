@@ -261,3 +261,10 @@ details.tarjeta summary{cursor:pointer;font-weight:600}
 .vc .rem{background:#fff0dc;color:#b4540b;border-radius:12px}
 
 .obj-mov{margin:6px 0 2px;font-size:15px;font-weight:700}.obj-mov.cerca{color:#1a7f4b}.obj-mov.lejos{color:#b3261e}
+
+/* Este mes contra el anterior */
+.cm{background:#fff;border:1px solid var(--borde);border-top:4px solid var(--marca);border-radius:14px;padding:16px 18px;margin:0 0 18px;box-shadow:0 1px 3px rgba(15,27,51,.06)}
+.cm-res{margin:0 0 10px;font-size:16px;font-weight:600;line-height:1.45}.cm-nota{margin:8px 0 0;font-size:13px;color:var(--suave)}.cm>.cm-nota:only-child{margin:0}
+.cm-sc{overflow-x:auto}.cm-t{width:100%;border-collapse:collapse;font-size:15px;min-width:640px}.cm-t th{font-size:12px;color:var(--suave);font-weight:700;text-align:right;padding:6px 8px;border-bottom:2px solid var(--borde)}
+.cm-t td{padding:9px 8px;text-align:right;border-bottom:1px solid var(--borde);white-space:nowrap}.cm-t th:first-child,.cm-t td:first-child{text-align:left}.cm-t td b{font-size:17px}
+.cm-dif{font-weight:700;color:var(--suave)}.cm-dif.sube{color:var(--acento)}.cm-dif.baja{color:var(--rojo)}.cm-det{margin-top:10px}.cm-det summary{cursor:pointer;font-weight:600;color:var(--marca)}
