@@ -153,7 +153,7 @@ const CARPETA_VENTAS = '1e5zb2Brmo4jV3-EDNshITUjcaopCB07-';
 function deudaAlDia() {
   if (window._deudaAlDia || !esJefa()) return window._deudaAlDia || Promise.resolve();
   const importar = () => new Promise(ok => {
-    const fr = el('iframe', { src: 'cobranzas.html?v=113&solo=importar', style: 'display:none' });
+    const fr = el('iframe', { src: 'cobranzas.html?v=114&solo=importar', style: 'display:none' });
     const fin = () => { window.removeEventListener('message', on); fr.remove(); ok(); };
     const on = async e => {
       if (e.origin !== location.origin) return;
@@ -698,19 +698,12 @@ async function agendaGoogle(box) {
   const incrustar = async (cambiar) => {
     let cal = ''; try { const r = await sb.from('cob_config').select('valor').eq('clave', 'CAL_EMBED').maybeSingle(); cal = (r.data && r.data.valor) || ''; } catch (_) {}
     if (!cal || cambiar) { cal = (prompt('Escribí el mail de tu Google Calendar (el de tu cuenta):', cal) || '').trim(); if (!cal) return; await sb.from('cob_config').upsert({ clave: 'CAL_EMBED', valor: cal }); }
-    // Semana, mes o lista: se recuerda en este navegador. En pantallas chicas arranca en lista, que es lo que entra.
-    const VISTAS = [['WEEK', 'Semana'], ['MONTH', 'Mes'], ['AGENDA', 'Lista']];
-    let modo = ''; try { modo = localStorage.getItem('cal_vista') || ''; } catch (_) {}
-    if (!VISTAS.some(v => v[0] === modo)) modo = window.innerWidth < 700 ? 'AGENDA' : 'WEEK';
-    const ver = el('div', { class: 'cal-ver' }), marco = el('div', { class: 'cal-marco' });
-    const poner = m => {
-      ver.replaceChildren(...VISTAS.map(([k, t]) => el('button', { class: 'sec' + (k === m ? ' act' : ''), 'aria-pressed': String(k === m), onclick: () => { try { localStorage.setItem('cal_vista', k); } catch (_) {} poner(k); } }, t)));
-      marco.replaceChildren(el('iframe', { title: 'Mi Google Calendar', src: `https://calendar.google.com/calendar/embed?mode=${m}&wkst=2&hl=es&bgcolor=%23ffffff&showTitle=0&showNav=1&showDate=1&showPrint=0&showTabs=0&showCalendars=0&showTz=0&ctz=America%2FArgentina%2FBuenos_Aires&src=` + encodeURIComponent(cal) }));
-    };
-    box.replaceChildren(el('div', { class: 'cal-top' }, ver, el('a', { href: 'https://calendar.google.com/calendar/', target: '_blank', rel: 'noopener' }, 'Abrir en Google Calendar ↗')), marco,
+    // Dos cuadros chicos: a la izquierda lo de hoy (lista) y a la derecha la semana. En el celular queda sólo la lista, que arranca en hoy.
+    const marco = (t, m, cls) => el('div', { class: 'cal-c ' + cls }, el('b', {}, t), el('div', { class: 'cal-marco' }, el('iframe', { title: t, loading: 'lazy',
+      src: `https://calendar.google.com/calendar/embed?mode=${m}&wkst=2&hl=es&bgcolor=%23ffffff&showTitle=0&showNav=${m === 'WEEK' ? 1 : 0}&showDate=${m === 'WEEK' ? 1 : 0}&showPrint=0&showTabs=0&showCalendars=0&showTz=0&ctz=America%2FArgentina%2FBuenos_Aires&src=` + encodeURIComponent(cal) })));
+    box.replaceChildren(el('div', { class: 'cal-dos' }, marco('Hoy y lo que sigue', 'AGENDA', 'hoy'), marco('Esta semana', 'WEEK', 'sem')),
       el('details', { class: 'cal-conf' }, el('summary', {}, '¿No se ve tu calendario?'), el('p', {}, 'Fijate que en este navegador esté abierta tu cuenta de Google.'),
-        el('button', { class: 'sec mini', onclick: () => incrustar(true) }, 'Cambiar mail'), ' ', el('button', { class: 'sec mini', onclick: () => { window._calProbar = true; agendaGoogle(box); } }, 'Probar con permiso de Google')));
-    poner(modo);
+        el('button', { class: 'sec mini', onclick: () => incrustar(true) }, 'Cambiar mail'), ' ', el('button', { class: 'sec mini', onclick: () => { window._calProbar = true; agendaGoogle(box); } }, 'Probar con permiso de Google'), ' ', el('a', { href: 'https://calendar.google.com/calendar/', target: '_blank', rel: 'noopener' }, 'Abrir en Google Calendar ↗')));
   };
   const ya = await sb.from('cob_config').select('valor').eq('clave', 'CAL_EMBED').maybeSingle();
   if (ya.data && ya.data.valor && !window._calProbar) return incrustar(false);
