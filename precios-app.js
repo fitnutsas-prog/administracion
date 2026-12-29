@@ -79,12 +79,12 @@ function filas_(data){
   return [];
 }
 function calcular_(datos){
-  const arts = new Map(); let excluidos = 0;
+  const arts = new Map(), upb = new Map(); let excluidos = 0;
   datos.articulos.forEach(r => {
     if (r.idArticulo == null) return;
     const d = String(r.desArticulo || r.desCortaArticulo || '').trim();
     if (norm_(d).split(' ').some(t => EXCLUIR.indexOf(t) >= 0)) { excluidos++; return; }
-    arts.set(codigo_(r.idArticulo), d);
+    arts.set(codigo_(r.idArticulo), d); upb.set(codigo_(r.idArticulo), num_(r.unidadesBulto) || 1);
   });
   const st = new Map();
   datos.stock.forEach(r => { if (r.idArticulo == null) return; const c = codigo_(r.idArticulo); const s = st.get(c) || { b: 0, u: 0 }; s.b += num_(r.cantBultos); s.u += num_(r.cantUnidades); st.set(c, s); });
@@ -99,7 +99,7 @@ function calcular_(datos){
     const s = st.get(c); if (!arts.has(c) || !(s.b > 0 || s.u > 0)) return;
     const comp = pc(c), vs = ventas.map(m => m.get(c) || null);
     const fc = hayCompra && !comp, fv = vs.some(p => !p);
-    filas.push({ codigo: c, producto: arts.get(c), bultos: red_(s.b), unidades: red_(s.u), compra: comp, venta_l1: vs[0] || null, venta_l2: vs.length > 1 ? vs[1] : null,
+    filas.push({ codigo: c, producto: arts.get(c), bultos: red_(s.b), unidades: red_(s.u), valor: comp ? (s.b + s.u / upb.get(c)) * comp : null, compra: comp, venta_l1: vs[0] || null, venta_l2: vs.length > 1 ? vs[1] : null,
       estado: fc && fv ? 'Falta compra y venta' : fc ? 'Falta compra' : fv ? 'Falta venta' : 'Completo' });
   });
   const porDesc = new Map();
@@ -286,6 +286,12 @@ const CSS = `
 #pr .pill{border-radius:999px;padding:2px 8px;font-size:12px;font-weight:600;white-space:nowrap;background:var(--hl);color:var(--marca)}
 #pr .pill.mal{background:#fdecea;color:var(--rojo)}#pr .pill.med{background:#fff4e0;color:var(--naranja)}#pr .pill.ok{background:#e7f4ec;color:var(--acento)}
 `;
+// Mercadería en stock a precio de compra (la usa la Proyección): los precios de compra son por bulto y sin IVA.
+window.stockValorizado = async function(){
+  const compra = await leerCompraGuardada(); if (!compra) return null;
+  const d = await traerSupabase(compra); if (!d.hay_compra || !d.filas.length) return null;
+  return { valor: d.filas.reduce((s, r) => s + (r.valor || 0), 0), con: d.filas.length, sin: d.filas.filter(r => !r.compra).length, fecha: d.fecha };
+};
 window.verPreciosApp = function(c, h){
   HERR = h || HERR;
   if (!HERR || !HERR.url) return c.append(el('p', { class: 'error' }, 'Esta herramienta no tiene link cargado.'));

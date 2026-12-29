@@ -2,6 +2,7 @@
 // Para qué sirve: saber cómo cierra el mes. 1) cuánto vamos a vender, 2) qué impuestos hay que pagar, 3) si alcanza la plata para lo que vence.
 // Lo que carga Victoria (plata disponible y correcciones) se guarda en cob_config, clave PROY_<AAAA-MM>.
 (function(){
+let ver='v'; // tema abierto: v ventas, i impuestos, c caja, p préstamos, a activo y pasivo
 const IVA=0.21,IIBB=0.05,RET=0.03; // RET: percepción de IVA que nos hacen al comprar, 3% del neto (el total de la factura es neto + 21% + 3%)
 const FER=new Set(["2026-11-23","2026-12-08","2026-12-25","2027-01-01","2027-02-08","2027-02-09","2027-03-24","2027-03-25","2027-03-26","2027-04-02","2027-05-01","2027-05-25","2027-06-20","2027-07-09","2027-12-08","2027-12-25"]);
 const nf=new Intl.NumberFormat('es-AR',{maximumFractionDigits:0});
@@ -13,7 +14,7 @@ const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;',
 const sum=a=>a.reduce((s,x)=>s+x,0);
 const MESES=['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
 // Lo único que la app no puede leer sola: la plata que hay hoy. El resto son correcciones opcionales.
-const PLATA=[['banco','$ en banco (en rojo, con −)'],['efectivo','Efectivo'],['cheques','Cheques / e-cheq'],['fci','FCI'],['adelanto','Adelanto Nestlé']];
+const PLATA=[['banco','Banco <small>si está en rojo, con − adelante</small>'],['efectivo','Efectivo'],['cheques','Cheques / e-cheq'],['fci','FCI'],['adelanto','Adelanto Nestlé']];
 const CORR=[['compras','Compras del mes con IVA'],['saldoIva','IVA · saldo técnico a favor anterior'],['libreDisp','IVA · libre disponibilidad anterior'],['retPerc','IVA · retenciones y percepciones sufridas'],['iibbFavor','IIBB Córdoba · saldo a favor']];
 function num(s){s=String(s||'').trim();if(!s)return null;s=s.replace(/\$|\s/g,'').replace(/−/g,'-');if(/,\d{1,2}$/.test(s))s=s.replace(/\./g,'').replace(',','.');else s=s.replace(/[.,](?=\d{3}(\D|$))/g,'');const n=Number(s);return isFinite(n)?n:null}
 const row=(k,v,cls)=>`<div class="pj-row ${cls||''}"><span>${k}</span><b>${v}</b></div>`;
@@ -49,7 +50,10 @@ window.verProyeccion=async function(c){
   const dado=k=>inp[k]!=null&&inp[k]!=='',est=(prev&&prev.est)||{};
   const hA=l=>((hist&&hist[l])||[]).find(x=>String(x.p).toLowerCase()===nomA+' '+fa.getFullYear());
   // la plata: si este mes todavía no se cargó, vale la última conocida
-  const base=PLATA.some(([k])=>dado(k))?inp:(prev||{}),plataDe=base.tsPlata||'';
+  let base=PLATA.some(([k])=>dado(k))?inp:(prev||{});
+  if(flujo&&flujo.plata&&String(flujo.plata.fecha)>(base.tsPlata||''))base={...base,...flujo.plata,tsPlata:flujo.plata.fecha}; // lo último cargado gana
+  let plataDe=base.tsPlata||'';
+  let stk; // stock a precio de compra: undefined = calculando, null = sin dato
   let modo='aj',abiertos=new Set();
   function calc(){
     const acA=tot(A,mes,hoyI),acB=tot(B,mes,hoyI),hA0=A[hoyI]||0,hB0=B[hoyI]||0,vA=acA+hA0,vB=acB+hB0,n=cerr.length;
@@ -79,6 +83,24 @@ window.verProyeccion=async function(c){
     const cob=cierreA&&cierreA.total&&deuda&&n?Math.max((cierreA.total+vA*1.21+vB-deuda)/n,0):0;
     const pendMes=sum(pend.filter(x=>x.fecha<=finMes(mes)).map(x=>+x.monto)),impT=sum(impS.map(x=>x.v)),despues=sum(pend.filter(x=>x.fecha.startsWith(mesS)&&!esImp(x)).map(x=>+x.monto));
     return {acA,acB,hA0,hB0,vA,vB,vT,pA0,pA,pB,pT,aj,kD,kC,rate,compras,desdeFlujo:!dado('compras'),si,ld,comP,comA,rpAuto,iH,iP,ci,perc,percPag,percFalta,iibb,ibH,ibP,margen,margenA,dispo,linea,cob,pendMes,impT,despues,cierre:dispo+deuda-pendMes-impT};
+  }
+  // Préstamos según el cronograma del Excel: lo que se debe de capital al cierre de cada mes
+  const PR=((flujo&&flujo.prestamos)||[]).filter(p=>p.cuotas&&p.cuotas.length);
+  const saldoAl=(p,mm)=>{const l=p.cuotas.filter(q=>q.f.slice(0,7)<=mm);return l.length?+l[l.length-1].saldo:+p.capital},deMes=(p,mm)=>p.cuotas.find(q=>q.f.startsWith(mm));
+  function prest(){
+    const l=PR.map(p=>{const q=deMes(p,mes),fin=saldoAl(p,mes);return {p,q,nq:q?p.cuotas.indexOf(q)+1:0,fin,ant:saldoAl(p,mesA),sig:p.cuotas.find(x=>x.f.slice(0,7)>mes),quedan:p.cuotas.filter(x=>x.f.slice(0,7)>mes).length,ult:p.cuotas[p.cuotas.length-1].f,venc:p.cuotas.filter(x=>!x.pag&&x.f<hoyI)}}).filter(x=>x.fin>0||x.q);
+    const de=mm=>sum(PR.map(p=>(deMes(p,mm)||{tot:0}).tot));
+    return {l,fin:sum(l.map(x=>x.fin)),ant:sum(l.map(x=>x.ant)),cuota:de(mes),cuotaA:de(mesA),cuotaS:de(mesS),int:sum(l.map(x=>x.q?x.q.int:0)),venc:l.flatMap(x=>x.venc)};
+  }
+  // Activo y pasivo: lo que hay y lo que se debe al cierre del mes, con el mismo criterio que usaba Victoria en su tablero
+  function balance(k,pr){
+    const pend=((flujo&&flujo.pendientes)||[]).filter(x=>x.monto&&x.fecha),prov={'Nestlé':0,Purina:0,Hileret:0};let luego=0;
+    pend.forEach(x=>{const de=t=>/purina/i.test(t)?'Purina':/hileret/i.test(t)?'Hileret':/nestl/i.test(t)?'Nestlé':null,n=de(x.concepto+' '+(((x.detalle||[])[0]||{}).proveedor||''))||(/CR[EÉ]DITO/i.test(x.concepto)?de(x.nota||''):null);if(!n)return;if(x.fecha<=finMes(mes))prov[n]+=+x.monto;else luego+=+x.monto});
+    const act=[['Plata disponible <small>banco, efectivo y cheques</small>',k.dispo],['Cuentas corrientes <small>lo que nos deben</small>',deuda],['Mercadería en stock <small>'+(stk?'a precio de compra'+(stk.sin?', '+stk.sin+' de '+stk.con+' sin precio':''):'')+'</small>',stk?stk.valor:null]];
+    if(k.ld+k.si>0)act.push(['IVA a favor <small>de '+nomA+'</small>',k.ld+k.si]);if(k.iibb>0)act.push(['Ingresos Brutos a favor <small>de '+nomA+'</small>',k.iibb]);
+    const pas=Object.keys(prov).map(n=>[n+' <small>vence en '+nom+' o antes</small>',prov[n]]).filter(x=>Math.abs(x[1])>1);
+    if(PR.length)pas.push(['Préstamos <small>capital que falta devolver</small>',pr.fin]);
+    const tA=sum(act.map(x=>x[1]||0)),tP=sum(pas.map(x=>x[1]));return {act,pas,tA,tP,net:tA-tP,luego};
   }
   // qué cierre proyectaba la app con n días hábiles cerrados
   const proy=n=>{const h=dias[n]||'9999',a=tot(A,mes,h),b=tot(B,mes,h),f=modo==='aj'&&calib&&calib.fA?calib.fA[Math.min(3,Math.floor(n/dias.length*4))]:1;return (a+a/n*(dias.length-n))*(n<dias.length?f:1)+b+b/n*(dias.length-n)};
@@ -114,81 +136,101 @@ window.verProyeccion=async function(c){
     let ac=0,cob=0;return S.map(s=>{s.l=k.linea.filter(x=>x.f>=s.a&&x.f<s.b);s.v=sum(s.l.map(x=>x.v));ac+=s.v;cob+=s.n*k.cob;s.queda=k.dispo+cob-ac;return s}).filter(s=>!s.venc||s.l.length);
   }
   function pintar(){
-    const k=calc(),S=semanas(k),dV=vs(k.pT,nT),porDia=cerr.length?(k.acA+k.acB)/cerr.length:0,falta=nT-k.vT,av=Math.min(100,k.pT?k.vT/k.pT*100:0);
+    const k=calc(),S=semanas(k),pr=prest(),bl=balance(k,pr),dV=vs(k.pT,nT),porDia=cerr.length?(k.acA+k.acB)/cerr.length:0,falta=nT-k.vT,av=Math.min(100,k.pT?k.vT/k.pT*100:0);
     const venc=S[0].venc?S[0].v:0,aPagar=sum(k.linea.map(x=>x.v)),peor=S.filter(s=>!s.venc).reduce((a,s)=>s.queda<a.queda?s:a,S[S.length-1]),llega=S.find(s=>!s.venc&&s.queda>=0&&S.slice(S.indexOf(s)).every(z=>z.queda>=0));
     const N=cerr.length,ini=N>5?proy(5):0,sem=N>=8?proy(N-5):0,ref=ini||nT,dR=vs(k.pT,ref),antP=hayA?tot(A,mesA,diasA[N]||'9999')+tot(B,mesA,diasA[N]||'9999'):0;
-    const hayP=!!(cierreA||est.cierre!=null),viejo=!plataDe||(hoy-new Date(plataDe+'T00:00'))/864e5>3;
+    const viejo=!plataDe||(hoy-new Date(plataDe+'T00:00'))/864e5>3;
     const cual=ini?'lo proyectado':nomA,estado=!ref?'':Math.abs(dR)<2?'ok':dR>0?'mej':'peo',hC=hA('ci'),hP=hA('perc'),hI=hA('iva'),hB=hA('iibb');
-    R.innerHTML=`
-<div class="pj-top"><div><div class="pj-eb">Cómo cierra el mes</div><h2>${May(nom)} ${y}</h2></div>
-<div class="pj-chips"><span>Día hábil <b>${cerr.length}</b> de <b>${dias.length}</b></span><span>Ventas: <b>en vivo de Chess</b></span><span>Flujo de caja del <b>${flujo&&flujo.generado?fc(String(flujo.generado).slice(0,10)):'—'}</b></span></div></div>
-${ref?`<div class="pj-est ${estado}"><i>${estado==='mej'?'🚀':estado==='ok'?'✅':'⚠️'}</i><div><b>${estado==='ok'?'Venimos en línea con '+cual:estado==='mej'?'Venimos mejor que '+cual:'Venimos por debajo de '+cual}${ini&&antP&&Math.abs(vs(k.pT,nT))>=2?(k.pT>nT?' y por encima de ':(estado==='peo'?' y':', pero')+' por debajo de ')+nomA:''}</b></div></div>
-<div class="pj-tl">${ini?`<div><span>Proyectado la primera semana</span><b>${MM(ini)}</b></div>`:''}<div class="on"><span>Proyectamos hoy</span><b>${MM(k.pT)}</b>${chip(dR)}</div>${antP?`<div><span>Llevamos vendido</span><b>${MM(k.acA+k.acB)}</b>${chip(vs(k.acA+k.acB,antP))}</div><div><span>${May(nomA)}, a esta altura</span><b>${MM(antP)}</b></div>`:''}</div>`:''}
-<div class="pj-k3">
-<div class="pj-card a"><div class="pj-eb">📈 Ventas</div><div class="pj-l">Cerraríamos en</div><div class="pj-big">${MM(k.pT)}</div><div class="pj-prog"><i style="width:${av}%"></i></div><p>Vamos <b>${MM(k.vT)}</b> (${Math.round(av)}%).${hayA?` ${May(nomA)} cerró en <b>${MM(nT)}</b> ${chip(dV)}`:''}</p></div>
-<div class="pj-card i"><div class="pj-eb">🧾 Impuestos de ${nom}</div><div class="pj-l">Habría que pagar en ${nomS}</div><div class="pj-big">${MM(k.impT)}</div><p>El IVA cerraría ${saldo(k.iP.iva)}.${hI?` En ${nomA} dio ${saldo(hI.res)}.`:''}</p></div>
-<div class="pj-card p"><div class="pj-eb">💰 Cierre del mes</div><div class="pj-l">Cobrando y pagando todo quedarían</div><div class="pj-big ${k.cierre<0?'mal':'bien'}">${MM(k.cierre)}</div><p>Tenemos <b>${MM(k.dispo+deuda)}</b> con las cuentas corrientes y hay que pagar <b>${MM(k.pendMes+k.impT)}</b>.</p></div></div>
-
-<section class="pj-card"><h3><i>1</i>Ventas</h3>
+    const pct=x=>x.toLocaleString('es-AR',{maximumFractionDigits:1})+'%',mesDe=f=>MESES[+f.slice(5,7)-1]+(f.slice(0,4)===String(y)?'':' de '+f.slice(0,4));
+    const h3=(t,x)=>`<h3>${t}</h3>${x?`<p class="pj-qe">${x}</p>`:''}`;
+    const T={};
+    T.v=['📈','Ventas','Cerraríamos '+nom+' en',MM(k.pT),'',hayA?`${May(nomA)} ${MM(nT)} ${chip(dV)}`:`Vamos ${MM(k.vT)}`];
+    T.i=['🧾','Impuestos','Hay que pagar en '+nomS,MM(k.impT),'',`IVA ${k.iP.iva>0?'a pagar':'a favor'} ${MM(Math.abs(k.iP.iva))}`];
+    T.c=['💰','Caja','Cobrando y pagando todo, '+(k.cierre<0?'faltarían':'quedarían'),MM(Math.abs(k.cierre)),k.cierre<0?'mal':'bien',est.cierre!=null?`${May(nomA)} ${MM(est.cierre)}`:`Con ${MM(k.dispo+deuda)} para usar`];
+    if(PR.length)T.p=['🏦','Préstamos','Vamos a deber al cierre',MM(pr.fin),'',`${May(nomA)} ${MM(pr.ant)} ${chip(vs(pr.fin,pr.ant),1)}`];
+    T.a=['⚖️','Activo y pasivo',stk===undefined?'Calculando el stock…':bl.net<0?'Debemos de más':'Tenemos de más',stk===undefined?'…':MM(Math.abs(bl.net)),bl.net<0?'mal':'bien',stk===undefined?'':stk?(bl.tP>0?`${(bl.tA/bl.tP).toLocaleString('es-AR',{maximumFractionDigits:2})} veces lo que debemos`:''):'sin contar el stock'];
+    if(!T[ver])ver='v';
+    const tema={v:()=>`${h3('¿Cómo venimos con las ventas?',`Vamos vendiendo <b>${MM(k.vT)}</b> y cerraríamos en <b>${MM(k.pT)}</b>.${ini?` La primera semana proyectábamos ${MM(ini)}.`:''}${antP?` ${May(nomA)}, a esta misma altura, llevaba ${MM(antP)}.`:''}`)}
 <div class="pj-ts">${[['Total','','#16233f',k.vT,k.pT,nT],['Blanco','sin IVA','#2563eb',k.vA,k.pA,nA],['Demo','con IVA','#c27313',k.vB,k.pB,nB]].map(([t,x,co,v,q,a])=>`<div class="pj-t"><div class="pj-th"><i class="dot" style="background:${co}"></i>${t} <small>${x}</small>${hayA?chip(vs(q,a)):''}</div><b>${MM(q)}</b><div class="pj-prog"><i style="width:${q?Math.min(100,v/q*100):0}%;background:${co}"></i></div><p>Vamos ${MM(v)}${hayA?` · ${May(nomA)} ${MM(a)}`:''}</p></div>`).join('')}</div>
-<div class="pj-g2"><div>${graf(k)}</div><div class="pj-lat">${row('Vendemos por día hábil',M(porDia))}${row('Días hábiles que quedan <small>contando hoy</small>',rest)}${row('Ganancia bruta al cierre <small>'+(k.margen*100).toLocaleString('es-AR',{maximumFractionDigits:1})+'% de la venta</small>',M(k.pT*k.margen))}${row('Vendido hoy, hasta ahora',M(k.hA0+k.hB0))}${hayA?(falta>0?(rest?row('Para igualar a '+nomA+' hay que vender por día',M(falta/rest),'tot'):''):row('Ya pasamos a '+nomA+' por',M(-falta),'tot')):''}</div></div>
+<div class="pj-g2"><div>${graf(k)}</div><div class="pj-lat">${row('Vendemos por día hábil',M(porDia))}${row('Días hábiles que quedan <small>contando hoy</small>',rest)}${row('Vendido hoy, hasta ahora',M(k.hA0+k.hB0))}${row('Ganancia bruta al cierre <small>'+pct(k.margen*100)+' de la venta</small>',M(k.pT*k.margen))}${hayA?(falta>0?(rest?row('Para igualar a '+nomA+' hay que vender por día',M(falta/rest),'tot'):''):row('Ya pasamos a '+nomA+' por',M(-falta),'tot')):''}</div></div>
 ${det('vt','Ver los números exactos',`${tabla(['','Vamos','Cerraríamos',...(hayA?[May(nomA),'Diferencia']:[])],[
 [`<i class="dot" style="background:#2563eb"></i> Blanco <small>sin IVA</small>`,M(k.vA),`<b>${M(k.pA)}</b>`,...(hayA?[M(nA),chip(vs(k.pA,nA))]:[])],
 [`<i class="dot" style="background:#c27313"></i> Demo <small>con IVA</small>`,M(k.vB),`<b>${M(k.pB)}</b>`,...(hayA?[M(nB),chip(vs(k.pB,nB))]:[])],
 {c:'tot',f:['Total',M(k.vT),`<b>${M(k.pT)}</b>`,...(hayA?[M(nT),chip(dV)]:[])]},
-['Ganancia bruta <small>venta − mercadería</small>',M(k.vT*k.margen),`<b>${M(k.pT*k.margen)}</b> <small>${(k.margen*100).toLocaleString('es-AR',{maximumFractionDigits:1})}%</small>`,...(hayA?[M(nT*k.margenA),chip(vs(k.pT*k.margen,nT*k.margenA))]:[])]])}${sem?row('Proyectábamos hace una semana',M(sem)):''}`)}
-${det('modo','Cómo se calcula',`<p class="pj-n">Lo vendido hasta ayer, más el promedio por día hábil multiplicado por los días que quedan.${calib?` En blanco se corrige con lo que pasó en meses anteriores (× ${fAj.toLocaleString('es-AR',{maximumFractionDigits:3})}).`:''} Los sábados facturados suman.</p>${calib?`<div class="pj-seg"><button class="${modo==='aj'?'on':''}" id="pjAj">Corregida por historial</button><button class="${modo==='li'?'on':''}" id="pjLi">Sin corregir</button></div>`:''}`)}
-</section>
+['Ganancia bruta <small>venta − mercadería</small>',M(k.vT*k.margen),`<b>${M(k.pT*k.margen)}</b> <small>${pct(k.margen*100)}</small>`,...(hayA?[M(nT*k.margenA),chip(vs(k.pT*k.margen,nT*k.margenA))]:[])]])}${sem?row('Proyectábamos hace una semana',M(sem)):''}`)}
+${det('modo','Cómo se calcula',`<p class="pj-n">Lo vendido hasta ayer, más el promedio por día hábil multiplicado por los días que quedan.${calib?` En blanco se corrige con lo que pasó en meses anteriores (× ${fAj.toLocaleString('es-AR',{maximumFractionDigits:3})}).`:''} Los sábados facturados suman.</p>${calib?`<div class="pj-seg"><button class="${modo==='aj'?'on':''}" id="pjAj">Corregida por historial</button><button class="${modo==='li'?'on':''}" id="pjLi">Sin corregir</button></div>`:''}`)}`,
 
-<section class="pj-card"><h3><i>2</i>Impuestos de ${nom}: cómo cerraríamos</h3>
-<div class="pj-cj">${[['Hasta hoy',k.iH,k.vA,k.compras],['Proyectado al cierre',k.iP,k.pA,k.comP]].map(([t,x,v,co])=>`<div class="pj-t ${x.iva>0?'r':'v'}"><div class="pj-th">IVA · ${t}</div>${row('IVA de las ventas <small>blanco '+MM(v)+'</small>',M(x.deb))}${row('IVA de las compras <small>compras '+MM(co)+'</small>','− '+M(x.cred))}${row('IVA del mes',M(x.mes),'tot')}${row('A favor de '+nomA,'− '+M(k.ld+k.si))}${row('Percepciones de IVA a favor <small>'+(k.rpAuto?'3% de las compras':'cargadas por vos')+'</small>','− '+M(x.rp))}<div class="pj-iv"><span>${x.iva>0?'A pagar':'A favor'}</span><b class="${x.iva>0?'mal':'bien'}">${M(Math.abs(x.iva))}</b></div></div>`).join('')}</div>
-<p class="pj-n pj-sep">${hI?`${May(nomA)} cerró ${saldo(hI.res)}. `:''}${k.iP.iva>0?`El IVA de ${nom} se paga a mediados de ${nomS}. `:''}${k.comP>k.compras?'Las compras del cierre están estimadas al ritmo de '+nomA+'.':'Las compras proyectadas son las ya cargadas: si entra otra factura este mes, el IVA baja.'}</p>
-<div class="pj-ts">${[['Ingresos Brutos',k.ibP,k.ibH,hB?-hB.fav:null,'16 de '+nomS],['Comercio e Industria',k.ci(k.pA),k.ci(k.vA),hC?hC.pagar:null,'22 de '+nomS],['Percepciones de clientes',k.perc,k.vA*k.rate,hP?hP.pag:null,k.percPag?'faltan '+MM(k.percFalta):'principios de '+nomS]].map(([t,q,h,a,f])=>`<div class="pj-t ${q>0?'r':'v'}"><div class="pj-th">${t}</div><span>${q>0?'a pagar':'a favor'}</span><b>${MM(Math.abs(q))}</b><div class="pj-mini"><span>Hoy</span><em>${sd(h)}</em><span>${May(nomA)}</span><em>${a==null?'—':sd(a)}</em></div><p>${q>0?'🗓️ '+f:'✓ no se paga'}</p></div>`).join('')}</div>
-<div class="pj-tot"><span>Falta pagar en ${nomS}</span><b>${M(k.impT)}</b></div>
-<div class="pj-ft">
-${k.iibb>0?`<div>💚 <span><b>A tu favor en Ingresos Brutos:</b> ${MM(k.iibb)} de ${nomA}. Ya están descontadas.</span></div>`:''}
-<div>🛒 <span><b>Compras del mes:</b> ${MM(k.compras)}${k.comP>k.compras?`, al cierre unas ${MM(k.comP)}`:''}${k.comA?` · ${May(nomA)}, unas ${MM(k.comA)}`:''}. Cada $ 1 M más de compras baja el IVA unos ${M(1e6*(IVA*k.kC/1.21+(k.rpAuto?RET/1.24:0)))}.</span></div></div>
-${k.compras?'':'<p class="pj-av">⚠ Todavía no llegaron las compras del mes desde el flujo de caja, por eso el IVA da más alto de lo real.</p>'}
-${det('it','Comparar con '+nomA+', número por número',`${tabla(['','Si cerráramos hoy','Al cierre',May(nomA),'Contra '+nomA,'Se paga'],[
-['IVA',saldo(k.iH.iva),saldo(k.iP.iva),hI?saldo(hI.res):est.iva!=null?saldo(est.iva)+' <small>estimado</small>':'—',hI?dif(k.iP.iva-hI.res):'',k.iP.iva>0?'a mediados de '+nomS:'no se paga'],
-['Percepciones de IVA que cobramos a clientes <small>'+(k.percPag?'ya pagaste '+M(k.percPag):'mes completo')+'</small>',M(k.vA*k.rate),`<b>${M(k.perc)}</b>`,hP?M(hP.pag):'—',hP?dif(k.perc-hP.pag):'',(k.percPag?'faltan '+M(k.percFalta)+' ':'')+'a principios de '+nomS],
-['Comercio e Industria',M(k.ci(k.vA)),`<b>${M(k.ci(k.pA))}</b>`,hC?M(hC.pagar):'—',hC?dif(k.ci(k.pA)-hC.pagar):'','cerca del 22 de '+nomS],
-['Ingresos Brutos <small>5% de la venta en blanco</small>',saldo(k.ibH),saldo(k.ibP),hB?saldo(-hB.fav):'—',hB?dif(k.ibP+hB.fav):'',k.ibP>0?'cerca del 16 de '+nomS:'no se paga'],
-{c:'tot',f:['Falta pagar','',`<b>${M(k.impT)}</b>`,'','','en '+nomS]}])}<p class="pj-n">«Contra ${nomA}» es cuánto más o menos sale cada impuesto. Si en ${nomA} hubo saldo a favor y ahora da a pagar, se suman los dos: lo que hay que pagar más lo que ya no queda a favor.</p>`)}
-${det('iva','Ver la cuenta del IVA',tabla(['','Si cerráramos hoy','Al cierre'],[['Venta en blanco, sin IVA',M(k.vA),M(k.pA)],['IVA de las ventas',M(k.iH.deb),M(k.iP.deb)],['Compras del mes con IVA <small>'+(k.desdeFlujo?'del flujo de caja':'cargadas por vos')+'</small>',M(k.compras),M(k.comP)],['IVA de las compras','− '+M(k.iH.cred),'− '+M(k.iP.cred)],['Saldo técnico a favor de '+nomA,'− '+M(k.si),'− '+M(k.si)],['Libre disponibilidad de '+nomA,'− '+M(k.ld),'− '+M(k.ld)],['Retenciones y percepciones sufridas <small>'+(k.rpAuto?'3% del neto de las compras':'cargadas por vos')+'</small>','− '+M(k.iH.rp),'− '+M(k.iP.rp)],{c:'tot',f:['Resultado',saldo(k.iH.iva),saldo(k.iP.iva)]}])+(k.aj?`<p class="pj-n">El IVA de ventas y de compras está corregido por historial (× ${calib.kDeb} y × ${calib.kCred}). Lo demo no genera IVA.</p>`:''))}
-${hist?det('hist','Ver cómo cerraron los meses anteriores',`<div class="pj-eb">IVA</div>${tabla(['Mes','Débito','Crédito','A favor anterior','Ret./perc.','Resultado'],(hist.iva||[]).map(x=>[esc(x.p),M(x.deb),M(x.cred),M(x.ant),M(x.ret),saldo(x.res)]))}<div class="pj-eb">Ingresos Brutos Córdoba</div>${tabla(['Mes','Resultado','Nota'],(hist.iibb||[]).map(x=>[esc(x.p),saldo(-x.fav),esc(x.nota||'')]))}<div class="pj-eb">Comercio e Industria</div>${tabla(['Mes','Venta en blanco','Retenciones','A pagar','Vence'],(hist.ci||[]).map(x=>[esc(x.p),M(x.bi),M(x.ret),'<b>'+M(x.pagar)+'</b>',esc(x.vto)]))}<div class="pj-eb">Percepciones de IVA</div>${tabla(['Mes','Venta en blanco','Pagado','% de la venta'],(hist.perc||[]).map(x=>[esc(x.p),M(x.va),'<b>'+M(x.pag)+'</b>',(x.pag/x.va*100).toLocaleString('es-AR',{maximumFractionDigits:2})+'%']))}`):''}
-</section>
+i:()=>`${h3('¿Cuánto hay que pagar de impuestos?',`Por ${nom} habría que pagar <b>${M(k.impT)}</b>, todo en ${nomS}. Los saldos a favor de ${nomA} ya están descontados.`)}
+<div class="pj-ts q">${[['IVA',k.iP.iva,k.iH.iva,hI?hI.res:est.iva,'a mediados de '+nomS],['Ingresos Brutos',k.ibP,k.ibH,hB?-hB.fav:null,'16 de '+nomS],['Comercio e Industria',k.ci(k.pA),k.ci(k.vA),hC?hC.pagar:null,'22 de '+nomS],['Percepciones de clientes',k.perc,k.vA*k.rate,hP?hP.pag:null,k.percPag?'faltan '+MM(k.percFalta):'principios de '+nomS]].map(([t,q,h,a,f])=>`<div class="pj-t ${q>0?'r':'v'}"><div class="pj-th">${t}</div><span>${q>0?'a pagar':'a favor'}</span><b>${MM(Math.abs(q))}</b><div class="pj-mini"><span>Hasta hoy</span><em>${sd(h)}</em><span>${May(nomA)}</span><em>${a==null?'—':sd(a)}</em></div><p>${q>0?'🗓️ '+f:'✓ no se paga'}</p></div>`).join('')}</div>
+<h4>La cuenta del IVA</h4>
+<div class="pj-cj">${[['Hasta hoy',k.iH,k.vA,k.compras],['Proyectado al cierre',k.iP,k.pA,k.comP]].map(([t,x,v,co])=>`<div class="pj-t ${x.iva>0?'r':'v'}"><div class="pj-th">${t}</div>${row('IVA de las ventas <small>blanco '+MM(v)+'</small>',M(x.deb))}${row('IVA de las compras <small>compras '+MM(co)+'</small>','− '+M(x.cred))}${row('IVA del mes',M(x.mes),'tot')}${row('A favor de '+nomA,'− '+M(k.ld+k.si))}${row('Percepciones de IVA a favor <small>'+(k.rpAuto?'3% de las compras':'cargadas por vos')+'</small>','− '+M(x.rp))}<div class="pj-iv"><span>${x.iva>0?'A pagar':'A favor'}</span><b class="${x.iva>0?'mal':'bien'}">${M(Math.abs(x.iva))}</b></div></div>`).join('')}</div>
+${k.compras?`<p class="pj-n">${k.comP>k.compras?'Las compras del cierre están estimadas al ritmo de '+nomA+'.':'Si entra otra factura de compra este mes, el IVA baja: unos '+M(1e6*(IVA*k.kC/1.21+(k.rpAuto?RET/1.24:0)))+' por cada $ 1 M.'}</p>`:'<p class="pj-av">⚠ Todavía no llegaron las compras del mes desde el flujo de caja, por eso el IVA da más alto de lo real.</p>'}
+${det('it','Comparar con '+nomA,`${tabla(['','Hasta hoy','Al cierre',May(nomA),'Contra '+nomA],[
+['IVA',saldo(k.iH.iva),saldo(k.iP.iva),hI?saldo(hI.res):est.iva!=null?saldo(est.iva)+' <small>estimado</small>':'—',hI?dif(k.iP.iva-hI.res):''],
+['Ingresos Brutos <small>5% de la venta en blanco</small>',saldo(k.ibH),saldo(k.ibP),hB?saldo(-hB.fav):'—',hB?dif(k.ibP+hB.fav):''],
+['Comercio e Industria',M(k.ci(k.vA)),`<b>${M(k.ci(k.pA))}</b>`,hC?M(hC.pagar):'—',hC?dif(k.ci(k.pA)-hC.pagar):''],
+['Percepciones que cobramos a clientes <small>'+(k.percPag?'ya pagaste '+M(k.percPag):'mes completo')+'</small>',M(k.vA*k.rate),`<b>${M(k.perc)}</b>`,hP?M(hP.pag):'—',hP?dif(k.perc-hP.pag):'']])}<p class="pj-n">«Contra ${nomA}» es cuánto más o menos sale cada impuesto. Si en ${nomA} hubo saldo a favor y ahora da a pagar, se suman los dos.</p>`)}
+${hist?det('hist','Ver los meses anteriores',`<div class="pj-eb">IVA</div>${tabla(['Mes','Débito','Crédito','A favor anterior','Ret./perc.','Resultado'],(hist.iva||[]).map(x=>[esc(x.p),M(x.deb),M(x.cred),M(x.ant),M(x.ret),saldo(x.res)]))}<div class="pj-eb">Ingresos Brutos Córdoba</div>${tabla(['Mes','Resultado','Nota'],(hist.iibb||[]).map(x=>[esc(x.p),saldo(-x.fav),esc(x.nota||'')]))}<div class="pj-eb">Comercio e Industria</div>${tabla(['Mes','Venta en blanco','Retenciones','A pagar','Vence'],(hist.ci||[]).map(x=>[esc(x.p),M(x.bi),M(x.ret),'<b>'+M(x.pagar)+'</b>',esc(x.vto)]))}<div class="pj-eb">Percepciones de IVA</div>${tabla(['Mes','Venta en blanco','Pagado','% de la venta'],(hist.perc||[]).map(x=>[esc(x.p),M(x.va),'<b>'+M(x.pag)+'</b>',(x.pag/x.va*100).toLocaleString('es-AR',{maximumFractionDigits:2})+'%']))}`):''}
+${det('corr','Corregir un dato (opcional)',`<p class="pj-n">Dejá vacío lo que la app ya calcula sola.</p><div class="pj-form" id="pjForm">${CORR.map(([f,l])=>campo(f,l,inp[f])).join('')}</div>`)}`,
 
-<section class="pj-card"><h3><i>3</i>Cierre del mes: caja, cheques y cuentas corrientes</h3>
-<div class="pj-cj"><div class="pj-t v"><div class="pj-th">Lo que tenemos</div>${PLATA.filter(([f])=>+base[f]).map(([f,l])=>row(l.replace(/ \(.*/,''),`<span class="${+base[f]<0?'mal':''}">${M(+base[f])}</span>`)).join('')}${row('Cuentas corrientes'+(cierreA?` <small>${nomA}: ${MM(cierreA.total)}</small>`:''),M(deuda))}${row('Total',M(k.dispo+deuda),'tot')}</div>
-<div class="pj-t r"><div class="pj-th">Lo que hay que pagar</div>${venc>0?row('Vencido sin marcar pagado',`<span class="mal">${M(venc)}</span>`):''}${row('Resto de '+nom,M(k.pendMes-Math.min(venc,k.pendMes)))}${row('Impuestos de '+nom+' <small>en '+nomS+'</small>',M(k.impT))}${row('Total',M(k.pendMes+k.impT),'tot')}</div></div>
-<div class="pj-res ${k.cierre<0?'n':'p'}"><span>${k.cierre<0?'Nos faltarían':'Nos quedarían'}${est.cierre!=null?` <small>${nomA}: ${M(est.cierre)}</small>`:''}</span><b>${M(Math.abs(k.cierre))}</b></div>
-<p class="pj-n">Supone que se cobran todas las cuentas corrientes. Además, en ${nomS} vencen otros <b>${M(k.despues)}</b> que ya están en el flujo de caja.</p>
-${det('plata',(viejo?'⚠ ':'✏️ ')+'Actualizar banco, efectivo y cheques'+(plataDe?' (del '+fc(plataDe)+')':k.dispo?' (son del 22/12)':''),`<div class="pj-form" id="pjPlata">${PLATA.map(([f,l])=>campo(f,l,base[f])).join('')}</div><p class="${viejo?'pj-av':'pj-n'}">${plataDe?(viejo?'⚠ ':'')+'Banco, efectivo y cheques son del '+fc(plataDe)+'. ':k.dispo?'⚠ Banco, efectivo y cheques son del 22/12, por eso este cierre no está al día. ':'⚠ Falta cargar banco, efectivo y cheques. '}Es lo único que la app todavía no puede leer sola. <span id="pjSave"></span></p>`)}</section>
-
-<section class="pj-card"><h3><i>4</i>¿Alcanza la plata, semana por semana?</h3>
+c:()=>`${h3('¿Alcanza la plata para cerrar el mes?',`Si cobramos todas las cuentas corrientes y pagamos todo lo de ${nom}, ${k.cierre<0?'faltarían':'quedarían'} <b class="${k.cierre<0?'mal':'bien'}">${M(Math.abs(k.cierre))}</b>.`)}
+<div class="pj-cj"><div class="pj-t v"><div class="pj-th">Lo que tenemos</div>${PLATA.filter(([f],i)=>i<3||+base[f]).map(filaPlata).join('')}${row('Cuentas corrientes'+(cierreA?` <small>${nomA}: ${MM(cierreA.total)}</small>`:''),M(deuda))}<div class="pj-iv"><span>Total</span><b class="bien">${M(k.dispo+deuda)}</b></div></div>
+<div class="pj-t r"><div class="pj-th">Lo que hay que pagar</div>${venc>0?row('Vencido sin marcar pagado',`<span class="mal">${M(venc)}</span>`):''}${row('Resto de '+nom,M(k.pendMes-Math.min(venc,k.pendMes)))}${row('Impuestos de '+nom+' <small>en '+nomS+'</small>',M(k.impT))}<div class="pj-iv"><span>Total</span><b class="mal">${M(k.pendMes+k.impT)}</b></div></div></div>
+${venc>0?'<p class="pj-n">Si algo de lo vencido ya se pagó, marcalo en verde en el Excel del flujo y se descuenta solo.</p>':''}
+<p class="${viejo?'pj-av':'pj-n'}">✏️ Tocá banco, efectivo o cheques y escribí el número nuevo: se guarda solo y se recalcula todo.${plataDe?' Última carga: '+fc(plataDe)+'.':''} <b id="pjSave"></b></p>
+${PLATA.some(([f],i)=>i>2&&!+base[f])?det('mas','Agregar FCI o adelanto de Nestlé',PLATA.filter(([f],i)=>i>2&&!+base[f]).map(filaPlata).join('')):''}
+<h4>Semana por semana, hasta fin de ${nomS}</h4>
 <p class="pj-res2 ${peor.queda>=0?'p':'n'}">${!k.cob?`Hay que juntar ${M(Math.max(aPagar-k.dispo,0))} de acá a fin de ${nomS}.`:peor.queda>=0?`Alcanza: cobrando como hasta ahora, siempre quedan al menos ${M(peor.queda)}.`:`No alcanza${llega?` hasta ${llega===S[S.length-1]?'fin de '+nomS:'la semana '+llega.t.toLowerCase()}`:''}: en el peor momento ${peor.t.startsWith('Esta')?'(esta semana)':'('+peor.t.toLowerCase()+')'} faltarían ${M(-peor.queda)}.`}</p>
 <div class="pj-sm">${(mx=>S.map((s,i)=>`<div class="pj-s"><div><b>${s.t}</b><small>${s.l.length} ${s.l.length===1?'pago':'pagos'}</small></div><div class="pj-bs"><span><i class="n" style="width:${s.v/mx*100}%"></i>${MM(s.v)}</span>${k.cob&&s.n?`<span><i class="p" style="width:${s.n*k.cob/mx*100}%"></i>${MM(s.n*k.cob)}</span>`:''}</div><div class="pj-q ${(k.cob?s.queda:-1)<0?'mal':'bien'}"><small>${k.cob?(s.queda<0?'faltarían':'quedarían'):'acumulado'}</small><b>${MM(k.cob?Math.abs(s.queda):sum(S.slice(0,i+1).map(x=>x.v)))}</b></div></div>`).join(''))(Math.max(1,...S.map(s=>Math.max(s.v,s.n*k.cob)))*1.35)}</div><div class="pj-ley"><span><i style="background:#c8574b"></i>Vence</span>${k.cob?'<span><i style="background:#3a9c6b"></i>Se cobraría a este ritmo</span>':''}</div>
-${venc>0?'<p class="pj-n">Si algo de lo vencido ya se pagó, marcalo en verde en el Excel del flujo y se descuenta solo.</p>':''}${k.cob?`<p class="pj-n">Cobranza estimada: ${M(k.cob)} por día hábil. Sale de la deuda con la que cerró ${nomA}, más lo vendido este mes con IVA, menos la deuda de hoy. Es un promedio y no una promesa de cobro.</p>`:''}
 ${det('pagos','Ver todos los pagos',tabla(['Fecha','Qué','Monto'],k.linea.map(x=>[fc(x.f),esc(x.t)+(x.e?' <small>estimado</small>':''),M(x.v)]))+`<p class="pj-n">Los estimados de ${nomS} son los impuestos de ${nom} y los gastos fijos que se pagaron este mes (sueldos, alquiler, 931 y otros), por el mismo monto.</p>`)}
-</section>
-<div class="pj-card">${det('corr','Corregir un dato de impuestos (opcional)',`<p class="pj-n">Dejá vacío lo que la app ya calcula sola.</p><div class="pj-form" id="pjForm">${CORR.map(([f,l])=>campo(f,l,inp[f])).join('')}</div>`)}</div>`;
+${k.cob?det('cob','Cómo se calcula la cobranza',`<p class="pj-n">${M(k.cob)} por día hábil: la deuda con la que cerró ${nomA}, más lo vendido este mes con IVA, menos la deuda de hoy, dividido los días trabajados. Es un promedio y no una promesa de cobro.</p>`):''}`,
+
+p:()=>{const act=pr.l.filter(x=>x.sig),pri=act.length>1?act.reduce((a,x)=>x.ult<a.ult?x:a):null,sq=pri?sum(act.filter(x=>x!==pri).map(x=>(x.p.cuotas.find(q=>q.f>pri.ult)||{tot:0}).tot)):0;
+return `${h3('¿Cómo venimos con los préstamos?',`Al cierre de ${nom} vamos a deber <b>${M(pr.fin)}</b> de capital, ${M(pr.ant-pr.fin)} menos que en ${nomA}.`)}
+<div class="pj-ts">${[['Cuotas de '+nom,pr.cuota,`${MM(pr.int)} son intereses`],['Cuotas de '+nomS,pr.cuotaS,act.map(x=>fc(x.sig.f)).sort().join(' y ')],['Falta pagar en total',sum(pr.l.flatMap(x=>x.p.cuotas.filter(q=>q.f.slice(0,7)>mes).map(q=>q.tot))),'capital, intereses e impuestos']].map(([t,v,x])=>`<div class="pj-t"><div class="pj-th">${t}</div><b>${MM(v)}</b><p>${x}</p></div>`).join('')}</div>
+${pr.venc.length?`<p class="pj-av">⚠ ${pr.venc.length===1?'La cuota del '+fc(pr.venc[0].f)+' ya venció':'Las cuotas del '+pr.venc.map(q=>fc(q.f)).sort().join(' y del ')+' ya vencieron'} y en el Excel ${pr.venc.length===1?'figura pendiente':'figuran pendientes'}. Si el banco ya las debitó, poné «Pagado» en la hoja de préstamos y pintalas de verde en el flujo.</p>`:''}
+<div class="pj-cj pj-pr">${pr.l.map(x=>{const de=1-x.fin/x.p.capital;return `<div class="pj-t"><div class="pj-th">Préstamo de ${MM(x.p.capital).replace(',0','')} <small>${x.p.tna?pct(x.p.tna*100)+' anual':''}</small></div><div class="pj-prog"><i style="width:${de*100}%;background:#3a9c6b"></i></div><p><b>${pct(de*100)}</b> devuelto con la cuota de ${nom}</p>
+${row('Devolvimos',M(x.p.capital-x.fin))}${row('Falta devolver',M(x.fin))}${x.q?row(`Cuota de ${nom} <small>${x.nq} de ${x.p.cuotas.length} · ${fc(x.q.f)} · ${x.q.pag?'pagada':'pendiente'}</small>`,M(x.q.tot)):''}${x.sig?row(`Próxima cuota <small>${fc(x.sig.f)}</small>`,M(x.sig.tot)):''}${row('Termina',x.quedan?`${mesDe(x.ult)} <small>quedan ${x.quedan} cuotas</small>`:'este mes')}</div>`}).join('')}</div>
+${pri?`<p class="pj-tip">💡 En ${mesDe(pri.ult)} termina el de ${MM(pri.p.capital).replace(',0','')}: desde ahí se pagan cerca de <b>${MM(sq)}</b> por mes, en vez de ${MM(pr.cuotaS)}.</p>`:''}
+${pr.l.map((x,i)=>det('cr'+i,'Ver las cuotas del préstamo de '+MM(x.p.capital).replace(',0',''),tabla(['Cuota','Fecha','Capital','Interés','Se debita','Falta devolver','Estado'],x.p.cuotas.map((q,j)=>({c:q===x.q?'tot':'',f:[j+1,q.f.split('-').reverse().join('/'),M(q.cap),M(q.int),M(q.tot),M(q.saldo),q.pag?'<span class="bien">pagada</span>':q.f<hoyI?'<span class="mal">sin marcar</span>':'']}))))).join('')}
+<p class="pj-n">«Se debita» incluye los impuestos: el monto real cuando está cargado, y si no, el estimado del Excel del flujo de caja.</p>`},
+
+a:()=>`${h3('¿Cuánto tenemos y cuánto debemos?',`Por cada $ 1 que debemos este mes, tenemos <b>$ ${bl.tP>0?(bl.tA/bl.tP).toLocaleString('es-AR',{maximumFractionDigits:2}):'—'}</b>.`)}
+<div class="pj-cj"><div class="pj-t v"><div class="pj-th">Activo <small>lo que tenemos</small></div>${bl.act.map(([t,v])=>row(t,v==null?(stk===undefined?'calculando…':'sin dato'):M(v))).join('')}<div class="pj-iv"><span>Total activo</span><b class="bien">${M(bl.tA)}</b></div></div>
+<div class="pj-t r"><div class="pj-th">Pasivo <small>lo que debemos</small></div>${bl.pas.map(([t,v])=>row(t,M(v))).join('')}<div class="pj-iv"><span>Total pasivo</span><b class="mal">${M(bl.tP)}</b></div></div></div>
+<div class="pj-res ${bl.net<0?'n':'p'}"><span>Activo − pasivo${est.act&&est.pas?` <small>${nomA}: ${M(est.act-est.pas)}</small>`:''}</span><b>${M(bl.net)}</b></div>
+${stk===null?'<p class="pj-av">⚠ No pude leer el stock o los precios de compra. Abrí «Control de precios y stock» una vez para que se carguen.</p>':''}
+${bl.luego>0?`<p class="pj-tip">👀 Esta cuenta mira solo lo que vence hasta fin de ${nom}. A los proveedores también les debemos <b>${M(bl.luego)}</b> de facturas que vencen después: contándolas, la diferencia es de <b>${M(bl.net-bl.luego)}</b>.</p>`:''}
+${det('bal','Cómo se calcula',`<p class="pj-n">Proveedores: lo pendiente en el flujo de caja, con las notas de crédito restadas. Préstamos: el capital que queda después de pagar las cuotas de ${nom}. Stock: lo que hay en Chess${stk?' al '+fc(stk.fecha):''} por el precio de compra sin IVA${stk&&stk.sin?`; ${stk.sin} artículos no tienen precio cargado y cuentan como $ 0, así que vale algo más`:''}. Impuestos a favor: los saldos que quedaron de ${nomA}. No cuenta los impuestos de ${nom} que se pagan en ${nomS}.</p>`)}`};
+    R.innerHTML=`
+<div class="pj-top"><div><div class="pj-eb">Cómo cierra el mes</div><h2>${May(nom)} ${y}</h2></div>
+<div class="pj-chips"><span>Día hábil <b>${cerr.length}</b> de <b>${dias.length}</b></span><span>Ventas: <b>en vivo de Chess</b></span><span>Flujo de caja del <b>${flujo&&flujo.generado?fc(String(flujo.generado).slice(0,10)):'—'}</b></span></div></div>
+${ref?`<div class="pj-est ${estado}"><i>${estado==='mej'?'🚀':estado==='ok'?'✅':'⚠️'}</i><div><b>${estado==='ok'?'Venimos en línea con '+cual:estado==='mej'?'Venimos mejor que '+cual:'Venimos por debajo de '+cual}${ini&&antP&&Math.abs(dV)>=2?(k.pT>nT?' y por encima de ':(estado==='peo'?' y':', pero')+' por debajo de ')+nomA:''}</b></div></div>`:''}
+<div class="pj-tabs" role="tablist">${Object.keys(T).map(t=>{const [ic,n,l,v,cl,x]=T[t];return `<button type="button" role="tab" aria-selected="${t===ver}" class="pj-tab ${t===ver?'on':''}" data-t="${t}"><span class="pj-tn">${ic} ${n}</span><small>${l}</small><b class="${cl}">${v}</b><em class="pj-tx">${x}</em></button>`}).join('')}</div>
+<section class="pj-card" id="pjTema">${tema[ver]()}</section>`;
     const b1=R.querySelector('#pjAj'),b2=R.querySelector('#pjLi');if(b1){b1.onclick=()=>{modo='aj';pintar()};b2.onclick=()=>{modo='li';pintar()}}
+    R.querySelectorAll('.pj-tab').forEach(t=>t.onclick=()=>{ver=t.dataset.t;pintar();const z=R.querySelector('#pjTema');if(innerWidth<860)z.scrollIntoView({behavior:'smooth',block:'start'})});
     R.querySelectorAll('details.pj-det').forEach(d=>d.addEventListener('toggle',()=>{d.open?abiertos.add(d.dataset.id):abiertos.delete(d.dataset.id)}));
-    R.querySelectorAll('.pj-form input').forEach(i=>i.addEventListener('change',()=>{const v=num(i.value),f=i.dataset.k;
-      if(PLATA.some(p=>p[0]===f)){if(base!==inp)PLATA.forEach(([p])=>{if(base[p]!=null)inp[p]=base[p]});inp.tsPlata=hoyI}
-      if(v===null)delete inp[f];else inp[f]=v;guardar();if(base!==inp)return void verProyeccionLuego();pintar()}));
+    R.querySelectorAll('input[data-k]').forEach(i=>{i.addEventListener('focus',()=>i.select());i.addEventListener('keydown',e=>{if(e.key==='Enter')i.blur()});i.addEventListener('change',()=>{const f=i.dataset.k,v=num(i.value);
+      if(v===null&&i.value.trim()){const z=R.querySelector('#pjSave');if(z)z.textContent='No entendí ese número';return}
+      if(PLATA.some(p=>p[0]===f)){if(base!==inp){PLATA.forEach(([p])=>{if(base[p]!=null)inp[p]=base[p]});base=inp}inp.tsPlata=plataDe=hoyI}
+      if(v===null)delete inp[f];else inp[f]=v;
+      setTimeout(()=>{const a=document.activeElement,s=R.contains(a)&&a.dataset&&a.dataset.k;rehacer();if(s){const n=R.querySelector('input[data-k="'+s+'"]');if(n)n.focus()}},0)})});
     return k;
   }
+  const rehacer=()=>{k=pintar();guardarEst();guardar()};
+  const filaPlata=([f,l])=>`<label class="pj-row pj-ed"><span>${l}</span><input data-k="${f}" inputmode="decimal" autocomplete="off" placeholder="escribí acá" class="${+base[f]<0?'mal':''}" value="${base[f]!=null&&base[f]!==''?(+base[f]<0?'−':'')+nf.format(Math.abs(base[f])):''}"></label>`;
   const campo=(f,l,v)=>`<label>${l}<input data-k="${f}" inputmode="decimal" placeholder="—" value="${v!=null&&v!==''?nf.format(v):''}"></label>`;
-  const verProyeccionLuego=()=>setTimeout(()=>{if(R.isConnected)window.verProyeccion(c)},1500); // primera carga del mes: guarda y vuelve a leer
-  const k=pintar();
+  let k=pintar();
+  Promise.race([typeof stockValorizado==='function'?stockValorizado().catch(()=>null):null,new Promise(ok=>setTimeout(ok,20000,null))]).then(v=>{stk=v||null;if(!R.isConnected)return;if(!escribe())k=pintar();guardarEst()});
   // se mantiene al día sola: trae el Excel de deuda más nuevo y vuelve a leer todo cada 10 minutos (salvo que se esté escribiendo)
   const escribe=()=>R.contains(document.activeElement)&&document.activeElement.tagName==='INPUT';
   if(typeof deudaAlDia==='function')deudaAlDia().then(async()=>{const a=deuda;window._filasDeuda=null;await leerDeuda();if(a!==deuda&&R.isConnected&&!escribe())pintar()}).catch(()=>{});
   const cada=setInterval(()=>{if(!R.isConnected)return clearInterval(cada);if(!escribe()&&!abiertos.size&&!document.hidden){clearInterval(cada);window.verProyeccion(c)}},6e5);
   // deja guardado cómo venía el mes: el mes que viene lo usa para comparar y para arrastrar el saldo de IVA
-  const e={iva:Math.round(k.iP.iva),iibb:Math.round(k.ibP),perc:Math.round(k.perc),ci:Math.round(k.ci(k.pA)),cierre:Math.round(k.cierre),compras:Math.round(k.comP),f:hoyI};
+  function guardarEst(){
+  const bl=balance(k,prest()),e={iva:Math.round(k.iP.iva),iibb:Math.round(k.ibP),perc:Math.round(k.perc),ci:Math.round(k.ci(k.pA)),cierre:Math.round(k.cierre),compras:Math.round(k.comP),act:stk?Math.round(bl.tA):(inp.est||{}).act,pas:Math.round(bl.tP),f:hoyI};
   if(esJefa()&&JSON.stringify(inp.est)!==JSON.stringify(e)){inp.est=e;sb.from('cob_config').upsert({clave:'PROY_'+mes,valor:JSON.stringify(inp)}).then(()=>{},()=>{})}
+  }
 };
 })();
