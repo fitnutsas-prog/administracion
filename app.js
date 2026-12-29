@@ -153,7 +153,7 @@ const CARPETA_VENTAS = '1e5zb2Brmo4jV3-EDNshITUjcaopCB07-';
 function deudaAlDia() {
   if (window._deudaAlDia || !esJefa()) return window._deudaAlDia || Promise.resolve();
   const importar = () => new Promise(ok => {
-    const fr = el('iframe', { src: 'cobranzas.html?v=110&solo=importar', style: 'display:none' });
+    const fr = el('iframe', { src: 'cobranzas.html?v=111&solo=importar', style: 'display:none' });
     const fin = () => { window.removeEventListener('message', on); fr.remove(); ok(); };
     const on = async e => {
       if (e.origin !== location.origin) return;
@@ -459,7 +459,7 @@ async function compararMes(box, M) {
     const cab = t => el('tr', {}, el('th', {}, t), el('th', {}, `${nom(hoy)} (al ${fc(dias[dias.length - 1].f)})`), el('th', {}, `${nom(ant)}, mismos días (al ${fc(corte === finA ? mesA + '-' + diasA : corte)})`), el('th', {}, 'Diferencia'), el('th', {}, `${nom(ant)} completo`));
     // a la vista queda sólo el análisis corto; gráfico, proveedores, productos y tabla van en "Ver el detalle"
     const pk = porQueKilos({ E, T, F, A, prov: Object.values(prov), mes, mesA, act: nom(hoy), ant: nom(ant), hoy, M });
-    box.replaceChildren(el('p', { class: 'cm-res' }, `Llevamos ${K(E.kg)} en ${D(E.d)} de facturación; en ${nom(ant)} fueron ${K(T.kg)} en ${D(T.d)}.`), pk.corto,
+    box.replaceChildren(pk.corto,
       el('details', { class: 'cm-det' }, el('summary', {}, 'Ver el detalle'), pk.largo,
       el('div', { class: 'cm-sc' }, el('table', { class: 'cm-t' }, el('thead', {}, cab('')), el('tbody', {},
         fila('📆 Días de facturación', x => D(x.d), x => x.d, el('span', { class: 'cm-dif' }, dd === 0 ? 'igual al mes completo' : `${Math.abs(dd)} ${dd < 0 ? 'menos' : 'más'} que el mes completo`)),
@@ -486,8 +486,13 @@ function porQueKilos({ E, T, F, A, prov, mes, mesA, act, ant, hoy, M }) {
   else if (pesoD >= 0.65) v = `Hay ${lado} kilos sobre todo por los días (${Math.round(pesoD * 100)}% de la diferencia): ${xDias}.` + (chico(eR) ? '' : ` Pero además ${xRitmo}.`);
   else if (pesoD <= 0.35) v = `Hay ${lado} kilos sobre todo por la venta diaria (${Math.round((1 - pesoD) * 100)}% de la diferencia): ${xRitmo}.` + (chico(eD) ? '' : ` También influye que ${xDias}.`);
   else v = `Hay ${lado} kilos por las dos cosas: ${xDias} (${Math.round(pesoD * 100)}% de la diferencia) y ${xRitmo} (${Math.round((1 - pesoD) * 100)}%).`;
-  const caja = (t, val, sub, cls) => el('div', { class: 'pk-caja' }, el('small', {}, t), el('b', { class: cls || '' }, val), el('span', {}, sub)), tono = x => chico(x) ? '' : x > 0 ? 'sube' : 'baja';
-  const falta = quedan ? `A este ritmo, ${act} cerraría en unos ${N(E.kg + rE * quedan)} kg (${quedan === 1 ? 'queda 1 día hábil' : 'quedan ' + quedan + ' días hábiles'} contando hoy).` : '';
+  const May = t => t.charAt(0).toUpperCase() + t.slice(1), pct = (x, y) => y ? (x / y - 1) * 100 : 0, P1 = p => Math.abs(p).toLocaleString('es-AR', { maximumFractionDigits: 1 }) + '%';
+  // tarjeta con dos barras: este mes (azul) y el anterior (gris), en la misma escala
+  const chip = (p, t) => el('span', { class: 'kc-chip ' + (Math.abs(p) < 0.5 ? '' : p > 0 ? 'sube' : 'baja') }, t);
+  const barra = (nm, val, max, txt, act) => el('div', { class: 'kc-b' + (act ? ' act' : '') }, el('span', {}, nm), el('div', { class: 'kc-r' }, el('i', { style: `width:${max > 0 ? Math.max(0, val / max * 100) : 0}%` })), el('b', {}, txt));
+  const carta = (t, x, y, f, ch) => el('div', { class: 'kc' }, el('div', { class: 'kc-t' }, el('strong', {}, t), ch), barra(May(act), x, Math.max(x, y), f(x), true), barra(May(ant), y, Math.max(x, y), f(y)));
+  const fl = p => Math.abs(p) < 0.5 ? '= igual' : (p > 0 ? '▲ ' : '▼ ') + P1(p), dd = E.d - T.d, pv = pct(E.$ / E.d, T.$ / T.d), dato = (ic, t, ...val) => el('li', {}, el('span', {}, ic + ' ' + t), el('b', {}, val));
+
   // motivo del ritmo: qué proveedores suben o bajan los kilos por día
   const lista = (l, vacio) => l.length ? el('ul', { class: 'pk-l' }, l.map(o => el('li', {}, el('span', {}, o.k), el('b', { class: o.c > 0 ? 'sube' : 'baja' }, S(o.c))))) : el('p', { class: 'cm-nota' }, vacio);
   const efecto = l => l.map(o => ({ k: o.k, c: (o.e / E.d - o.t / T.d) * E.d })).filter(o => Math.abs(o.c) >= 1), baja = (l, n) => l.filter(o => o.c < 0).sort((a, b) => a.c - b.c).slice(0, n), sube = (l, n) => l.filter(o => o.c > 0).sort((a, b) => b.c - a.c).slice(0, n);
@@ -505,14 +510,18 @@ function porQueKilos({ E, T, F, A, prov, mes, mesA, act, ant, hoy, M }) {
       prod.replaceChildren(dos(efecto(Object.values(por)), 8));
     } catch (e) { console.warn('kilos por producto', e); det._ok = false; prod.replaceChildren(el('p', { class: 'cm-nota' }, 'No pude traer los productos. Cerrá y volvé a abrir para probar de nuevo.')); }
   });
-  const top = chico(eR) ? null : (eR < 0 ? baja : sube)(efecto(prov), 1)[0], motivo = top ? `Lo que más ${eR < 0 ? 'bajó' : 'subió'} por día fue ${top.k} (${S(top.c)}).` : '';
+  const top = chico(eR) ? null : (eR < 0 ? baja : sube)(efecto(prov), 1)[0];
+  const titulo = Math.abs(pr) < 3 ? `Vendemos casi los mismos kilos por día que en ${ant}` : `Vendemos ${P1(pr)} ${pr < 0 ? 'menos' : 'más'} kilos por día que en ${ant}`;
   return {
-    corto: el('div', {}, el('p', { class: 'pk-v' }, [v, motivo, falta].filter(Boolean).join(' ')),
-      el('div', { class: 'pk pk-cajas' },
-        caja('📆 Por los días', S(eD), E.d === T.d ? `los mismos ${E.d} días` : `${D(E.d - T.d)} ${E.d < T.d ? 'menos' : 'más'}`, tono(eD)),
-        caja('⚡ Por la venta diaria', S(eR), `${pp} ${pr < 0 ? 'menos' : 'más'} por día`, tono(eR)),
-        caja('🛒 Vendemos por día', N(rE) + ' kg', `${ant}: ${N(rT)} kg`),
-        caja('💵 Venta por día', M(E.$ / E.d), `${ant}: ${M(T.$ / T.d)}`))),
+    corto: el('div', {}, el('h4', { class: 'kc-h' }, titulo), el('p', { class: 'pk-v' }, v),
+      el('div', { class: 'kc-g' },
+        carta('📆 Días de facturación', E.d, T.d, N, chip(dd, dd ? `${dd > 0 ? '▲' : '▼'} ${D(dd)}` : '= igual')), el('span', { class: 'kc-op' }, '×'),
+        carta('⚖️ Kilos por día', rE, rT, N, chip(pr, fl(pr))), el('span', { class: 'kc-op' }, '='),
+        carta('📦 Kilos del mes', E.kg, T.kg, N, chip(pct(E.kg, T.kg), fl(pct(E.kg, T.kg))))),
+      el('ul', { class: 'kc-d' },
+        dato('💵', 'Venta por día', `${M(E.$ / E.d)} `, el('small', {}, `${ant}: ${M(T.$ / T.d)} `), chip(pv, fl(pv))),
+        quedan ? dato('🏁', `Si seguimos así, ${act} cierra en`, `${N(E.kg + rE * quedan)} kg `, el('small', {}, quedan === 1 ? 'queda 1 día hábil, contando hoy' : `quedan ${quedan} días hábiles, contando hoy`)) : null,
+        top ? dato(eR < 0 ? '🔻' : '🔺', `Lo que más ${eR < 0 ? 'bajó' : 'subió'}`, `${top.k} `, el('small', {}, S(top.c))) : null)),
     largo: el('div', { class: 'pk' }, graficoKilos(F, A, act, ant), el('h5', { class: 'pk-h' }, 'Qué proveedores mueven la venta diaria'), dos(efecto(prov), 4), det,
       el('p', { class: 'cm-nota' }, `Cada número es cuántos kilos suma o resta ese proveedor o producto en ${D(E.d)} de facturación, comparado con lo que se vendía por día en ${ant}. Días hábiles: lunes a viernes, sin descontar feriados.`)) };
 }
