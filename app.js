@@ -153,7 +153,7 @@ const CARPETA_VENTAS = '1e5zb2Brmo4jV3-EDNshITUjcaopCB07-';
 function deudaAlDia() {
   if (window._deudaAlDia || !esJefa()) return window._deudaAlDia || Promise.resolve();
   const importar = () => new Promise(ok => {
-    const fr = el('iframe', { src: 'cobranzas.html?v=105&solo=importar', style: 'display:none' });
+    const fr = el('iframe', { src: 'cobranzas.html?v=106&solo=importar', style: 'display:none' });
     const fin = () => { window.removeEventListener('message', on); fr.remove(); ok(); };
     const on = async e => {
       if (e.origin !== location.origin) return;
@@ -640,13 +640,15 @@ async function pagosPendientes(box) {
           el('small', {}, `Fecha ${ff(x.fecha)}` + (x.neto ? ` · Neto ${M(x.neto)} · IVA ${M(x.iva)}` + (x.perc ? ` · Percepciones ${M(x.perc)}` : '') : '')))),
           el('small', {}, `Vence ${ff(p.fecha)}` + (varios ? ` · ${ds.length} comprobantes` : ''))));
     };
-    // una columna por mes: siempre este mes y el que viene, más cualquier otro que tenga pagos sin marcar
+    // este mes (y los atrasados) a la vista; los meses que vienen, cerrados: se abren al tocarlos
     const h = new Date(), sig = new Date(h.getFullYear(), h.getMonth() + 1, 1), k = x => x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0');
     const meses = [...new Set([k(h), k(sig), ...lista.map(p => p.fecha.slice(0, 7))])].sort();
     const col = m => {
       const l = lista.filter(p => p.fecha.startsWith(m)), venc = l.filter(p => p.fecha < hoy), prox = l.filter(p => p.fecha >= hoy), [a, n] = m.split('-').map(Number);
-      return el('div', { class: 'pg-col' }, el('h4', {}, new Date(a, n - 1, 1).toLocaleDateString('es-AR', { month: 'long' }) + (a !== h.getFullYear() ? ' ' + a : '')),
-        el('div', { class: 'pg-tot' }, el('div', {}, el('small', {}, 'Pendiente'), el('b', {}, M(tot(l))))),
+      const nom = new Date(a, n - 1, 1).toLocaleDateString('es-AR', { month: 'long' }) + (a !== h.getFullYear() ? ' ' + a : ''), futuro = m > k(h);
+      return el(futuro ? 'details' : 'div', { class: 'pg-col' + (futuro ? ' pg-fut' : '') },
+        futuro ? el('summary', {}, el('h4', {}, nom), el('small', {}, l.length + (l.length === 1 ? ' pago' : ' pagos')), el('b', {}, M(tot(l)))) : el('h4', {}, nom),
+        futuro ? null : el('div', { class: 'pg-tot' }, el('div', {}, el('small', {}, 'Pendiente'), el('b', {}, M(tot(l))))),
         venc.length ? el('div', { class: 'pg-sec mal' }, 'Vencido sin marcar pagado · ' + M(tot(venc))) : null, venc.map(fila),
         prox.length ? el('div', { class: 'pg-sec' }, 'Por pagar · ' + M(tot(prox))) : null, prox.map(fila),
         l.length ? null : el('p', { class: 'ag-vacio' }, 'No hay pagos pendientes cargados.'));
