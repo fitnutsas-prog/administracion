@@ -153,7 +153,7 @@ const CARPETA_VENTAS = '1e5zb2Brmo4jV3-EDNshITUjcaopCB07-';
 function deudaAlDia() {
   if (window._deudaAlDia || !esJefa()) return window._deudaAlDia || Promise.resolve();
   const importar = () => new Promise(ok => {
-    const fr = el('iframe', { src: 'cobranzas.html?v=104&solo=importar', style: 'display:none' });
+    const fr = el('iframe', { src: 'cobranzas.html?v=105&solo=importar', style: 'display:none' });
     const fin = () => { window.removeEventListener('message', on); fr.remove(); ok(); };
     const on = async e => {
       if (e.origin !== location.origin) return;
@@ -623,7 +623,7 @@ async function pagosPendientes(box) {
     const hoy = iso(new Date()), M = n => (n < 0 ? '−' : '') + '$ ' + Math.abs(Math.round(n)).toLocaleString('es-AR');
     const lista = (d.pendientes || []).filter(p => p.monto && p.fecha).sort((a, b) => a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0), tot = x => x.reduce((a, p) => a + p.monto, 0);
     const fa = p => p.fecha.split('-').reverse().slice(0, 2).join('/'), conc = p => String(p.concepto).replace(/\s*\(?\d+\/\d+\)?$/, '');
-    // "0394A00438546" → "0394-00438546"; cada pago muestra sus números de factura y al tocarlo se abre el detalle
+    // "1234A00000001" → "1234-00000001"; cada pago muestra sus números de factura y al tocarlo se abre el detalle
     const num = x => String(x.doc).replace(/^(\d{4})A/, '$1-'), TIPO = { FC: 'Factura', NC: 'Nota de crédito', ND: 'Nota de débito' };
     const ff = f => f ? f.split('-').reverse().join('/') : '—';
     const fila = p => {
