@@ -100,7 +100,7 @@ window.verProyeccion=async function(c){
     if(k.ld+k.si>0)act.push(['IVA a favor <small>de '+nomA+'</small>',k.ld+k.si]);if(k.iibb>0)act.push(['Ingresos Brutos a favor <small>de '+nomA+'</small>',k.iibb]);
     const pas=Object.keys(prov).map(n=>[n+' <small>vence en '+nom+' o antes</small>',prov[n]]).filter(x=>Math.abs(x[1])>1);
     if(PR.length)pas.push(['Préstamos <small>capital que falta devolver</small>',pr.fin]);
-    const tA=sum(act.map(x=>x[1]||0)),tP=sum(pas.map(x=>x[1]));return {act,pas,tA,tP,net:tA-tP,luego};
+    const tA=sum(act.map(x=>x[1]||0)),tP=sum(pas.map(x=>x[1]));return {act,pas,tA,tP,net:tA-tP,luego,todo:tA-tP-luego-(k.ld+k.si)-Math.max(k.iibb||0,0)-k.impT+Math.max(-k.iP.iva,0)+Math.max(-k.ibP,0)};
   }
   // qué cierre proyectaba la app con n días hábiles cerrados
   const proy=n=>{const h=dias[n]||'9999',a=tot(A,mes,h),b=tot(B,mes,h),f=modo==='aj'&&calib&&calib.fA?calib.fA[Math.min(3,Math.floor(n/dias.length*4))]:1;return (a+a/n*(dias.length-n))*(n<dias.length?f:1)+b+b/n*(dias.length-n)};
@@ -200,7 +200,7 @@ a:()=>`${h3('¿Cuánto tenemos y cuánto debemos?',`Por cada $ 1 que debemos est
 <div class="pj-t r"><div class="pj-th">Pasivo <small>lo que debemos</small></div>${bl.pas.map(([t,v])=>row(t,M(v))).join('')}<div class="pj-iv"><span>Total pasivo</span><b class="mal">${M(bl.tP)}</b></div></div></div>
 <div class="pj-res ${bl.net<0?'n':'p'}"><span>Activo − pasivo${est.act&&est.pas?` <small>${nomA}: ${M(est.act-est.pas)}</small>`:''}</span><b>${M(bl.net)}</b></div>
 ${stk===null?'<p class="pj-av">⚠ No pude leer el stock o los precios de compra. Abrí «Control de precios y stock» una vez para que se carguen.</p>':''}
-${bl.luego>0?`<p class="pj-tip">👀 Esta cuenta mira solo lo que vence hasta fin de ${nom}. A los proveedores también les debemos <b>${M(bl.luego)}</b> de facturas que vencen después: contándolas, la diferencia es de <b>${M(bl.net-bl.luego)}</b>.</p>`:''}
+${bl.luego>0?`<p class="pj-tip">👀 Esta cuenta mira solo lo que vence hasta fin de ${nom}. A los proveedores también les debemos <b>${M(bl.luego)}</b> de facturas que vencen después, y hay ${M(k.impT)} de impuestos de ${nom} para pagar en ${nomS}, que ya usan los saldos a favor de ${nomA}. Contando todo eso, la diferencia es de <b>${M(bl.todo)}</b>.</p>`:''}
 ${det('bal','Cómo se calcula',`<p class="pj-n">Proveedores: lo pendiente en el flujo de caja, con las notas de crédito restadas. Préstamos: el capital que queda después de pagar las cuotas de ${nom}. Stock: lo que hay en Chess${stk?' al '+fc(stk.fecha):''} por el precio de compra sin IVA${stk&&stk.sin?`; ${stk.sin} artículos no tienen precio cargado y cuentan como $ 0, así que vale algo más`:''}. Impuestos a favor: los saldos que quedaron de ${nomA}. No cuenta los impuestos de ${nom} que se pagan en ${nomS}.</p>`)}`};
     R.innerHTML=`
 <div class="pj-top"><div><div class="pj-eb">Cómo cierra el mes</div><h2>${May(nom)} ${y}</h2></div>
