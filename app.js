@@ -153,7 +153,7 @@ const CARPETA_VENTAS = '1e5zb2Brmo4jV3-EDNshITUjcaopCB07-';
 function deudaAlDia() {
   if (window._deudaAlDia || !esJefa()) return window._deudaAlDia || Promise.resolve();
   const importar = () => new Promise(ok => {
-    const fr = el('iframe', { src: 'cobranzas.html?v=111&solo=importar', style: 'display:none' });
+    const fr = el('iframe', { src: 'cobranzas.html?v=112&solo=importar', style: 'display:none' });
     const fin = () => { window.removeEventListener('message', on); fr.remove(); ok(); };
     const on = async e => {
       if (e.origin !== location.origin) return;
@@ -186,9 +186,11 @@ function filasDeuda() {
   return window._filasDeuda.p;
 }
 // Ventas del mes leídas de la API de Chess (Supabase las guarda por día en chess_ventas_dia). Se leen una vez cada 60 s.
+function finMes(mes) { const [a, m] = mes.split('-').map(Number); return mes + '-' + new Date(a, m, 0).getDate(); } // la base rechaza fechas que no existen, como 31/11
 function ventasChess(mes) {
-  if (!window._vChess || window._vChess.mes !== mes || Date.now() - window._vChess.t > 60000) {
-    window._vChess = { mes, t: Date.now(), p: sb.from('chess_ventas_dia').select('*').gte('fecha', mes + '-01').lte('fecha', mes + '-31').then(r => {
+  const vc = window._vChess = window._vChess || {};
+  if (!vc[mes] || Date.now() - vc[mes].t > 60000) {
+    vc[mes] = { t: Date.now(), p: sb.from('chess_ventas_dia').select('*').gte('fecha', mes + '-01').lte('fecha', finMes(mes)).then(r => {
       if (r.error || !r.data || !r.data.length) return null;
       const S = (e, k) => r.data.filter(x => x.empresa === e).reduce((a, x) => a + (+x[k] || 0), 0);
       const con = r.data.filter(x => x.empresa > 0).map(x => x.fecha).sort();
@@ -197,7 +199,49 @@ function ventasChess(mes) {
         costo: S(1, 'costo') + S(2, 'costo'), sinCosto: S(1, 'sin_costo') + S(2, 'sin_costo') };
     }, () => null) };
   }
-  return window._vChess.p;
+  return vc[mes].p;
+}
+// ───────── Comparación con el mes anterior ─────────
+const mesAnterior = () => { const h = new Date(), a = new Date(h.getFullYear(), h.getMonth() - 1, 1); return { mes: iso(a).slice(0, 7), nom: a.toLocaleDateString('es-AR', { month: 'long' }).replace(/^./, c => c.toUpperCase()), dh: diasHabilesMes(new Date(h.getFullYear(), h.getMonth(), 0)) }; };
+// Agrega a una tarjeta el renglón "Noviembre cerró en X ▼ Y". bien: 1 = conviene que suba, -1 = conviene que baje, 0 = sin color.
+function contraMes(t, texto, dif, difTx, bien) {
+  const x = el('span', { class: 'ik-cmp' }, texto, ' ', dif == null ? null : el('span', { class: 'kc-chip ' + (!dif || !bien ? '' : dif * bien > 0 ? 'sube' : 'baja') }, dif ? (dif > 0 ? '▲ ' : '▼ ') + difTx : '= igual'));
+  const v = t.querySelector('.ik-v'); if (v) v.after(x); else t.insertBefore(x, t.lastElementChild);
+  return t;
+}
+// Deuda con la que cerró el mes anterior: el último Excel por_prioridad de ese mes. Se busca una sola vez en Drive (jefa) y queda guardada en CIERRE_AAAA-MM.
+function cierreAnterior() {
+  if (window._cierreAnt) return window._cierreAnt;
+  return window._cierreAnt = (async () => {
+    const { mes } = mesAnterior(), K = 'CIERRE_' + mes;
+    const q = await sb.from('cob_config').select('clave,valor').in('clave', [K, 'GOOGLE_CLIENT_ID', 'EXCLUIR_CL', 'DEUDA_LOG']), C = {}; (q.data || []).forEach(x => C[x.clave] = x.valor);
+    try { const g = JSON.parse(C[K] || 'null'); if (g && g.total) return g; } catch (_) {}
+    if (esJefa() && C.GOOGLE_CLIENT_ID) try {
+      const H = { Authorization: 'Bearer ' + await googleToken(C.GOOGLE_CLIENT_ID, false) }, lista = [];
+      let pag = '';
+      do {
+        const lr = await fetch('https://www.googleapis.com/drive/v3/files?q=' + encodeURIComponent("'1gtXdWu3TkFT6IMyaAG5WV-5xIjpxH5aE' in parents and trashed = false") + '&pageSize=1000&fields=nextPageToken,files(id,name)' + (pag ? '&pageToken=' + encodeURIComponent(pag) : ''), { headers: H });
+        if (!lr.ok) throw new Error('Drive ' + lr.status);
+        const j = await lr.json(); lista.push(...(j.files || [])); pag = j.nextPageToken || '';
+      } while (pag);
+      const f = lista.map(x => { const m = /^por_prioridad_(dia_)?(\d\d)-(\d\d)-(\d{4})\.xlsx$/i.exec(x.name); return m && { id: x.id, fecha: `${m[4]}-${m[3]}-${m[2]}`, orden: `${m[4]}-${m[3]}-${m[2]}` + (m[1] ? '0' : '1') }; }).filter(x => x && x.fecha.startsWith(mes)).sort((a, b) => a.orden < b.orden ? 1 : -1)[0];
+      if (f) {
+        const dr = await fetch(`https://www.googleapis.com/drive/v3/files/${f.id}?alt=media`, { headers: H }); if (!dr.ok) throw new Error('Drive ' + dr.status);
+        await cargarXLSX();
+        const wb = XLSX.read(await dr.arrayBuffer()), A = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '' }), h = A.findIndex(x => x.includes('Prioridad') && x.includes('Saldo'));
+        if (h >= 0) {
+          const k = n => A[h].indexOf(n), exc = String(C.EXCLUIR_CL || '1').split(',').map(x => x.trim());
+          // mismas reglas que la importación de Cobranzas: sin saldos en cero o a favor ni clientes excluidos
+          const F = A.slice(h + 1).filter(x => String(x[k('Código')]) !== '' && (+x[k('Saldo')] || 0) > 0 && !(String(x[k('Tipo')]).trim() === 'CL' && exc.includes(String(+x[k('Código')]))));
+          const sum = l => Math.round(l.reduce((a, x) => a + +x[k('Saldo')], 0)), g = { fecha: f.fecha, total: sum(F), p: sum(F.filter(x => +x[k('Prioridad')] === 1)) };
+          if (g.total) { await sb.from('cob_config').upsert({ clave: K, valor: JSON.stringify(g) }); return g; }
+        }
+      }
+    } catch (e) { console.warn('cierre del mes anterior', e); }
+    try { const e = JSON.parse(C.DEUDA_LOG || '[]').filter(x => String(x.t).startsWith(mes)).pop(); if (e && e.p) return { fecha: e.t.slice(0, 10), total: e.s, p: e.p }; } catch (_) {}
+    const r = await sb.from('cob_hist').select('fecha,x').gte('fecha', mes + '-01').lte('fecha', finMes(mes)).order('fecha', { ascending: false }).limit(200);
+    const u = r.data && r.data[0]; return u ? { fecha: u.fecha, total: r.data.filter(x => x.fecha === u.fecha).reduce((a, x) => a + (+(x.x && x.x.total) || 0), 0) } : null;
+  })().catch(() => null);
 }
 async function diasEnLaCalle(lugar, tarj, M) {
   const poner = n => lugar.replaceWith(n);
@@ -283,7 +327,10 @@ async function diasEnLaCalle(lugar, tarj, M) {
     } else {
       const dh = diasHabilesMes(hoy), venta = (+v.e1 || 0) + (+v.e2 || 0), prom = venta / Math.max(dh, 1);
       if (!prom || !ven) t = tarj('🚚', 'Días en la calle', '—', 'Faltan datos de ventas o de deuda vencida', '', 'inicio');
-      else { const dias = ven / prom; t = tarj('🚚', 'Días en la calle', dias.toLocaleString('es-AR', { maximumFractionDigits: 1 }), `${conPr ? 'requiere gestión hoy' : 'vencido'} ${M(ven)} (${nCli} clientes) ÷ venta diaria ${M(prom)} (${dh} días hábiles) · ventas hasta el ${String(v.al).split('-').reverse().join('/')}${esJefa() && !v.auto ? ' · tocá para volver a cargar los Excel' : ''}${v.auto ? ' · desde Chess' : ''}`, dias > 30 ? 'mal' : 'bien', 'inicio'); }
+      else { const dias = ven / prom; t = tarj('🚚', 'Días en la calle', dias.toLocaleString('es-AR', { maximumFractionDigits: 1 }), `${conPr ? 'requiere gestión hoy' : 'vencido'} ${M(ven)} (${nCli} clientes) ÷ venta diaria ${M(prom)} (${dh} días hábiles) · ventas hasta el ${String(v.al).split('-').reverse().join('/')}${esJefa() && !v.auto ? ' · tocá para volver a cargar los Excel' : ''}${v.auto ? ' · desde Chess' : ''}`, dias > 30 ? 'mal' : 'bien', 'inicio');
+        const A = mesAnterior(), [ci, va] = conPr ? await Promise.all([cierreAnterior(), ventasChess(A.mes)]) : [];
+        if (ci && ci.p && va && va.e1 + va.e2) { const da = ci.p / ((va.e1 + va.e2) / A.dh), n1 = n => n.toLocaleString('es-AR', { maximumFractionDigits: 1 }), df = +(dias - da).toFixed(1); contraMes(t, `${A.nom} cerró en ${n1(da)} días`, df, n1(Math.abs(df)) + ' días', -1); }
+      }
       t.onclick = esJefa() && !v.auto ? cargar : null;
       if (driveErr && esJefa()) { // no pudo leer Drive: lo dice y deja reconectar con un toque
         const sm = t.querySelector('small'); if (sm) sm.textContent += ' · ⚠ no pude leer las ventas de Drive (' + driveErr + '): tocá acá para reconectar Google';
@@ -324,6 +371,9 @@ async function costoLogistico(lugar, tarj, M) {
     const hoy = new Date(), mes = iso(hoy).slice(0, 7);
     const [cv, cc] = await Promise.all([sb.from('cob_config').select('valor').eq('clave', 'VENTAS_MES').maybeSingle(), sb.from('cob_config').select('valor').eq('clave', 'COSTO_LOG').maybeSingle()]);
     let v = null, c = null; try { v = JSON.parse((cv.data && cv.data.valor) || 'null'); } catch (_) {} try { c = JSON.parse((cc.data && cc.data.valor) || 'null'); } catch (_) {}
+    const A = mesAnterior(); let cA = c && c.mes === A.mes ? c : null; // al cambiar de mes, lo último guardado es el cierre del anterior
+    if (cA && esJefa()) await sb.from('cob_config').upsert({ clave: 'COSTO_LOG_' + A.mes, valor: JSON.stringify(cA) });
+    if (!cA) try { const q = await sb.from('cob_config').select('valor').eq('clave', 'COSTO_LOG_' + A.mes).maybeSingle(); cA = JSON.parse((q.data && q.data.valor) || 'null'); } catch (_) {}
     const vm = await sb.from('ventas_mes').select('*').eq('mes', mes).maybeSingle();
     if (!vm.error && vm.data) v = { mes, e1: +vm.data.e1_neto, e2: +vm.data.e2_total };
     { const vc = await ventasChess(mes); if (vc) v = vc; }
@@ -401,6 +451,8 @@ async function costoLogistico(lugar, tarj, M) {
     else {
       const venta = (+v.e1 || 0) + (+v.e2 || 0), pct = c.costo / venta * 100;
       t = tarj('🚛', 'Costo logístico', pct.toLocaleString('es-AR', { maximumFractionDigits: 2 }) + '%', `costo ${M(c.costo)} ÷ ventas ${M(venta)} · Excel del ${String(c.fecha).split('-').reverse().join('/')}${esJefa() && !auto && !delPuente ? ' · tocá para actualizar' : ''}`, '', 'inicio');
+      const va = cA && await ventasChess(A.mes);
+      if (va && va.e1 + va.e2) { const pa = cA.costo / (va.e1 + va.e2) * 100, d = +(pct - pa).toFixed(2); contraMes(t, `${A.nom} cerró en ${pa.toLocaleString('es-AR', { maximumFractionDigits: 2 })}%`, d, Math.abs(d).toLocaleString('es-AR') + ' puntos', -1); }
     }
     t.onclick = esJefa() && !auto && !delPuente ? cargar : null;
     poner(t);
@@ -410,10 +462,12 @@ async function costoLogistico(lugar, tarj, M) {
 async function indicadoresVentas(lugares, tarj, M) {
   const [a, b, c] = lugares, pct = (x, d) => d ? (x / d * 100).toLocaleString('es-AR', { maximumFractionDigits: 1 }) + '%' : '—';
   try {
-    const mes = iso(new Date()).slice(0, 7), v = await ventasChess(mes);
+    const mes = iso(new Date()).slice(0, 7), A = mesAnterior(), [v, va] = await Promise.all([ventasChess(mes), ventasChess(A.mes)]);
     if (!v) throw 0;
+    const tA = va ? va.e1 + va.e2 : 0, pts = (x, y) => { const d = +((x - y) * 100).toFixed(1); return [d, Math.abs(d).toLocaleString('es-AR') + (Math.abs(d) === 1 ? ' punto' : ' puntos')]; };
+    const con = (t, tx, x, y, bien) => tA ? contraMes(t, tx, ...pts(x, y), bien) : t;
     const f = String(v.al).split('-').reverse().slice(0, 2).join('/');
-    a.replaceWith(tarj('🎁', 'Bonificaciones y acciones', pct(v.bonif, v.bruto), `bonificado ${M(v.bonif)} de ${M(v.bruto)} vendido (a precio de lista) · de eso, acciones comerciales ${M(v.bonifAcc)} · ventas hasta el ${f}`, '', 'margen'));
+    a.replaceWith(con(tarj('🎁', 'Bonificaciones y acciones', pct(v.bonif, v.bruto), `bonificado ${M(v.bonif)} de ${M(v.bruto)} vendido (a precio de lista) · de eso, acciones comerciales ${M(v.bonifAcc)} · ventas hasta el ${f}`, '', 'margen'), `${A.nom}: ${va ? pct(va.bonif, va.bruto) : ''}`, v.bonif / v.bruto, va ? va.bonif / va.bruto : 0, 0));
     const tot = v.e1 + v.e2, pb = tot ? v.e1 / tot : 0;
     const split = el('button', { class: 'ini-kpi', onclick: () => mostrar('margen') },
       el('span', { class: 'ik-t' }, '⚖️ Blanco y demo'),
@@ -423,9 +477,9 @@ async function indicadoresVentas(lugares, tarj, M) {
         el('div', { class: 'de' }, el('small', {}, 'Demo'), el('b', {}, pct(v.e2, tot)), el('small', {}, M(v.e2) + ' con IVA'))),
       el('div', { class: 'ik-barra' }, el('i', { style: `width:${(pb * 100).toFixed(1)}%;background:#2563eb` }), el('i', { style: `width:${((1 - pb) * 100).toFixed(1)}%;background:#d97706` })),
       el('small', {}, `ventas del mes hasta el ${f} · tocá para ver el detalle`));
-    b.replaceWith(split);
+    b.replaceWith(con(split, `${A.nom}: blanco ${va ? pct(va.e1, tA) : ''} · demo ${va ? pct(va.e2, tA) : ''}`, pb, tA ? va.e1 / tA : 0, 0));
     const mg = tot - v.costo;
-    c.replaceWith(tarj('📈', 'Margen bruto', pct(mg, tot), `ventas ${M(tot)} − costo de mercadería ${M(v.costo)} = ${M(mg)}` + (v.sinCosto > tot * 0.005 ? ` · ojo: ${M(v.sinCosto)} de combos sin costo cargado` : '') + ` · hasta el ${f} · tocá para ver el detalle por producto`, mg / tot < 0.1 ? 'mal' : 'bien', 'margen'));
+    c.replaceWith(con(tarj('📈', 'Margen bruto', pct(mg, tot), `ventas ${M(tot)} − costo de mercadería ${M(v.costo)} = ${M(mg)}` + (v.sinCosto > tot * 0.005 ? ` · ojo: ${M(v.sinCosto)} de combos sin costo cargado` : '') + ` · hasta el ${f} · tocá para ver el detalle por producto`, mg / tot < 0.1 ? 'mal' : 'bien', 'margen'), `${A.nom}: ${va ? pct(tA - va.costo, tA) : ''}`, mg / tot, tA ? (tA - va.costo) / tA : 0, 1));
   } catch (_) {
     const sin = (e, t) => e.replaceWith(tarj('📊', t, '—', 'Falta correr el SQL de ventas de Chess (sql/chess-ventas.sql)', '', 'inicio'));
     sin(a, 'Bonificaciones y acciones'); sin(b, 'Blanco y demo'); sin(c, 'Margen bruto');
@@ -585,7 +639,10 @@ async function indicadoresInicio(box) {
       const fh = t => { const q = new Date(Date.parse(t) - 3 * 3600e3); return q.toISOString().slice(8, 10) + '/' + q.toISOString().slice(5, 7) + (t.length > 10 ? ' ' + q.toISOString().slice(11, 16) : ''); };
       const tIni = aIni ? (aIni.t ? fh(aIni.t) : 'cierre ' + f.filter(x => x <= new Date(ini - 3 * 3600e3).toISOString().slice(0, 10)).pop().split('-').reverse().slice(0, 2).join('/')) : '?';
       const tx = pct == null ? 'sin dato de ayer para comparar' : Math.abs(pct) < 0.05 ? 'sin cambios' : (pct < 0 ? 'bajaron ' : 'subieron ') + M(vFin - vIni);
-      puesto(a, tarj('💰', 'Cuentas corrientes', pct == null ? M(vFin) : (pct > 0 ? '▲ ' : pct < 0 ? '▼ ' : '') + Math.abs(pct).toLocaleString('es-AR', { maximumFractionDigits: 1 }) + '%', tx + ' · ahora ' + M(vFin) + ' (Excel del ' + ((fc.data && fc.data.valor) || '?') + ') vs ' + M(vIni) + ' del ' + tIni + (usaP ? ' · requiere gestión hoy' : ' · deuda total') + ' · meta ' + M(meta), pct == null ? '' : pct > 0.05 ? 'mal' : 'bien', 'cobranzas'));
+      const tc = tarj('💰', 'Cuentas corrientes', pct == null ? M(vFin) : (pct > 0 ? '▲ ' : pct < 0 ? '▼ ' : '') + Math.abs(pct).toLocaleString('es-AR', { maximumFractionDigits: 1 }) + '%', tx + ' · ahora ' + M(vFin) + ' (Excel del ' + ((fc.data && fc.data.valor) || '?') + ') vs ' + M(vIni) + ' del ' + tIni + (usaP ? ' · requiere gestión hoy' : ' · deuda total') + ' · meta ' + M(meta), pct == null ? '' : pct > 0.05 ? 'mal' : 'bien', 'cobranzas');
+      const A = mesAnterior(), ci = await cierreAnterior();
+      if (ci && ci.total && aFin.s) { const dt = aFin.s - ci.total, pt = Math.abs(dt / ci.total * 100); contraMes(tc, `${A.nom} cerró con ${M(ci.total)} de deuda total, hoy ${M(aFin.s)}`, pt < 0.05 ? 0 : dt, pt.toLocaleString('es-AR', { maximumFractionDigits: 1 }) + '%', -1); }
+      puesto(a, tc);
     } catch (_) { puesto(a, tarj('💰', 'Cuentas corrientes', '—', 'Todavía no hay datos de deuda', '', 'cobranzas')); }
   })();
   const dias = el('div', { class: 'ini-kpi vacio' }, el('small', {}, 'Cargando…')); g1.append(dias); diasEnLaCalle(dias, tarj, M);
