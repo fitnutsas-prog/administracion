@@ -153,7 +153,7 @@ const CARPETA_VENTAS = '1e5zb2Brmo4jV3-EDNshITUjcaopCB07-';
 function deudaAlDia() {
   if (window._deudaAlDia || !esJefa()) return window._deudaAlDia || Promise.resolve();
   const importar = () => new Promise(ok => {
-    const fr = el('iframe', { src: 'cobranzas.html?v=109&solo=importar', style: 'display:none' });
+    const fr = el('iframe', { src: 'cobranzas.html?v=110&solo=importar', style: 'display:none' });
     const fin = () => { window.removeEventListener('message', on); fr.remove(); ok(); };
     const on = async e => {
       if (e.origin !== location.origin) return;
@@ -545,8 +545,8 @@ async function indicadoresInicio(box) {
   const M = n => '$ ' + (Math.abs(n) / 1e6).toLocaleString('es-AR', { maximumFractionDigits: 1 }) + ' M';
   const g1 = el('div', { class: 'ini-kpis' }), g2 = el('div', { class: 'ini-kpis' }), g3 = el('div', { class: 'ini-kpis' }), cm = el('div', { class: 'cm' }, el('small', {}, 'Cargando…'));
   const tit = (t, sub) => el('div', { class: 'ini-gt ini-gt-sm' }, el('h3', {}, t), el('span', {}, sub));
-  box.append(tit('Cobranzas', 'deuda de clientes'), g1, tit('Ventas y márgenes', 'del mes, según la API de Chess'), g2, tit('Este mes contra el anterior', 'kilos y días de facturación'), cm, tit('Controles', 'pedidos trabados'), g3);
-  compararMes(cm, M);
+  box.append(tit('Cobranzas', 'deuda de clientes'), g1, tit('Ventas y márgenes', 'del mes, según la API de Chess'), g2, ...(esJefa() ? [tit('Este mes contra el anterior', 'kilos y días de facturación'), cm] : []), tit('Controles', 'pedidos trabados'), g3);
+  if (esJefa()) compararMes(cm, M); // el pasante ve los indicadores y las carpetas, no esta comparación
   const ph = dest => { const e = el('div', { class: 'ini-kpi vacio' }, el('small', {}, 'Cargando…')); dest.append(e); return e; };
   const puesto = (e, nuevo) => e.replaceWith(nuevo);
   const a = ph(g1), b = ph(g3);
