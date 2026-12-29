@@ -153,7 +153,7 @@ const CARPETA_VENTAS = '1e5zb2Brmo4jV3-EDNshITUjcaopCB07-';
 function deudaAlDia() {
   if (window._deudaAlDia || !esJefa()) return window._deudaAlDia || Promise.resolve();
   const importar = () => new Promise(ok => {
-    const fr = el('iframe', { src: 'cobranzas.html?v=103&solo=importar', style: 'display:none' });
+    const fr = el('iframe', { src: 'cobranzas.html?v=104&solo=importar', style: 'display:none' });
     const fin = () => { window.removeEventListener('message', on); fr.remove(); ok(); };
     const on = async e => {
       if (e.origin !== location.origin) return;
@@ -623,7 +623,23 @@ async function pagosPendientes(box) {
     const hoy = iso(new Date()), M = n => (n < 0 ? '−' : '') + '$ ' + Math.abs(Math.round(n)).toLocaleString('es-AR');
     const lista = (d.pendientes || []).filter(p => p.monto && p.fecha).sort((a, b) => a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0), tot = x => x.reduce((a, p) => a + p.monto, 0);
     const fa = p => p.fecha.split('-').reverse().slice(0, 2).join('/'), conc = p => String(p.concepto).replace(/\s*\(?\d+\/\d+\)?$/, '');
-    const fila = p => el('div', { class: 'pg-fila ' + (p.fecha < hoy ? 'venc' : '') }, el('span', { class: 'pg-f' }, fa(p)), el('span', { class: 'pg-c', title: p.nota || '' }, conc(p)), el('b', {}, M(p.monto)));
+    // "0394A00438546" → "0394-00438546"; cada pago muestra sus números de factura y al tocarlo se abre el detalle
+    const num = x => String(x.doc).replace(/^(\d{4})A/, '$1-'), TIPO = { FC: 'Factura', NC: 'Nota de crédito', ND: 'Nota de débito' };
+    const ff = f => f ? f.split('-').reverse().join('/') : '—';
+    const fila = p => {
+      const ds = p.detalle || [], cls = 'pg-fila ' + (p.fecha < hoy ? 'venc' : '');
+      if (!ds.length) return el('div', { class: cls }, el('span', { class: 'pg-f' }, fa(p)), el('span', { class: 'pg-c', title: p.nota || '' }, conc(p)), el('b', {}, M(p.monto)));
+      const prov = ds[0].proveedor.replace(' A&B', '').replace('Nestlé Purina', 'Purina'), t = ds[0].tipo, varios = ds.length > 1;
+      const titulo = (t === 'NC' ? (varios ? 'Notas de crédito ' : 'Nota de crédito ') : t === 'ND' ? 'Nota de débito ' : 'Pago ') + prov;
+      const nums = ds.slice(0, 4).map((x, i) => el('span', {}, (i ? ' · ' : '') + num(x)));
+      return el('details', { class: 'pg-det' },
+        el('summary', { class: cls }, el('span', { class: 'pg-f' }, fa(p)),
+          el('span', { class: 'pg-c' }, titulo, el('small', {}, (t === 'FC' ? (varios ? 'Facturas ' : 'Factura ') : 'N° '), nums, ds.length > 4 ? ` y ${ds.length - 4} más` : '')), el('b', {}, M(p.monto))),
+        el('div', { class: 'pg-dentro' }, ds.map(x => el('div', { class: 'pg-doc' },
+          el('div', {}, el('strong', {}, `${TIPO[x.tipo] || ''} ${num(x)}`), el('b', {}, M(x.monto))),
+          el('small', {}, `Fecha ${ff(x.fecha)}` + (x.neto ? ` · Neto ${M(x.neto)} · IVA ${M(x.iva)}` + (x.perc ? ` · Percepciones ${M(x.perc)}` : '') : '')))),
+          el('small', {}, `Vence ${ff(p.fecha)}` + (varios ? ` · ${ds.length} comprobantes` : ''))));
+    };
     // una columna por mes: siempre este mes y el que viene, más cualquier otro que tenga pagos sin marcar
     const h = new Date(), sig = new Date(h.getFullYear(), h.getMonth() + 1, 1), k = x => x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0');
     const meses = [...new Set([k(h), k(sig), ...lista.map(p => p.fecha.slice(0, 7))])].sort();
