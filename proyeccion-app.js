@@ -22,7 +22,7 @@ window.verProyeccion=async function(c){
   const mes=hoy.getFullYear()+'-'+pad(hoy.getMonth()+1);
   const y=hoy.getFullYear(),m=hoy.getMonth();
   const [rv,rc,rf,ri,rh]=await Promise.all([
-    sb.from('chess_ventas_dia').select('fecha,empresa,neto,final').gte('fecha',mes+'-01').lte('fecha',mes+'-31'),
+    sb.from('chess_ventas_dia').select('fecha,empresa,neto,final').gte('fecha',mes+'-01').lte('fecha',finMes(mes)),
     sb.from('cob_config').select('valor').eq('clave','PROY_CALIB').maybeSingle(),
     sb.from('cob_config').select('valor').eq('clave','FLUJO_PENDIENTES').maybeSingle(),
     sb.from('cob_config').select('valor').eq('clave','PROY_'+mes).maybeSingle(),
