@@ -153,7 +153,7 @@ const CARPETA_VENTAS = '1e5zb2Brmo4jV3-EDNshITUjcaopCB07-';
 function deudaAlDia() {
   if (window._deudaAlDia || !esJefa()) return window._deudaAlDia || Promise.resolve();
   const importar = () => new Promise(ok => {
-    const fr = el('iframe', { src: 'cobranzas.html?v=112&solo=importar', style: 'display:none' });
+    const fr = el('iframe', { src: 'cobranzas.html?v=113&solo=importar', style: 'display:none' });
     const fin = () => { window.removeEventListener('message', on); fr.remove(); ok(); };
     const on = async e => {
       if (e.origin !== location.origin) return;
@@ -698,8 +698,19 @@ async function agendaGoogle(box) {
   const incrustar = async (cambiar) => {
     let cal = ''; try { const r = await sb.from('cob_config').select('valor').eq('clave', 'CAL_EMBED').maybeSingle(); cal = (r.data && r.data.valor) || ''; } catch (_) {}
     if (!cal || cambiar) { cal = (prompt('Escribí el mail de tu Google Calendar (el de tu cuenta):', cal) || '').trim(); if (!cal) return; await sb.from('cob_config').upsert({ clave: 'CAL_EMBED', valor: cal }); }
-    box.replaceChildren(el('iframe', { src: 'https://calendar.google.com/calendar/embed?mode=AGENDA&showTitle=0&showNav=1&showPrint=0&showTabs=0&showCalendars=0&ctz=America%2FArgentina%2FBuenos_Aires&src=' + encodeURIComponent(cal), style: 'width:100%;height:380px;border:0;border-radius:12px;background:#fff' }),
-      el('button', { class: 'sec', onclick: () => incrustar(true) }, 'Cambiar mail'), ' ', el('button', { class: 'sec', onclick: () => { window._calProbar = true; agendaGoogle(box); } }, 'Probar con permiso de Google'));
+    // Semana, mes o lista: se recuerda en este navegador. En pantallas chicas arranca en lista, que es lo que entra.
+    const VISTAS = [['WEEK', 'Semana'], ['MONTH', 'Mes'], ['AGENDA', 'Lista']];
+    let modo = ''; try { modo = localStorage.getItem('cal_vista') || ''; } catch (_) {}
+    if (!VISTAS.some(v => v[0] === modo)) modo = window.innerWidth < 700 ? 'AGENDA' : 'WEEK';
+    const ver = el('div', { class: 'cal-ver' }), marco = el('div', { class: 'cal-marco' });
+    const poner = m => {
+      ver.replaceChildren(...VISTAS.map(([k, t]) => el('button', { class: 'sec' + (k === m ? ' act' : ''), 'aria-pressed': String(k === m), onclick: () => { try { localStorage.setItem('cal_vista', k); } catch (_) {} poner(k); } }, t)));
+      marco.replaceChildren(el('iframe', { title: 'Mi Google Calendar', src: `https://calendar.google.com/calendar/embed?mode=${m}&wkst=2&hl=es&bgcolor=%23ffffff&showTitle=0&showNav=1&showDate=1&showPrint=0&showTabs=0&showCalendars=0&showTz=0&ctz=America%2FArgentina%2FBuenos_Aires&src=` + encodeURIComponent(cal) }));
+    };
+    box.replaceChildren(el('div', { class: 'cal-top' }, ver, el('a', { href: 'https://calendar.google.com/calendar/', target: '_blank', rel: 'noopener' }, 'Abrir en Google Calendar ↗')), marco,
+      el('details', { class: 'cal-conf' }, el('summary', {}, '¿No se ve tu calendario?'), el('p', {}, 'Fijate que en este navegador esté abierta tu cuenta de Google.'),
+        el('button', { class: 'sec mini', onclick: () => incrustar(true) }, 'Cambiar mail'), ' ', el('button', { class: 'sec mini', onclick: () => { window._calProbar = true; agendaGoogle(box); } }, 'Probar con permiso de Google')));
+    poner(modo);
   };
   const ya = await sb.from('cob_config').select('valor').eq('clave', 'CAL_EMBED').maybeSingle();
   if (ya.data && ya.data.valor && !window._calProbar) return incrustar(false);
@@ -809,7 +820,7 @@ function verInicio(c) {
   if (esJefa()) {
     const ag = el('div', { class: 'ini-agenda' }, el('small', {}, 'Cargando tu calendario…')), pg = el('div', { class: 'ini-pagos' }, el('small', {}, 'Cargando pagos…'));
     c.append(el('section', { class: 'ini-grupo', style: '--gc:#a35f00' }, el('div', { class: 'ini-gt' }, el('h3', {}, 'Mi agenda y pagos'), el('span', {}, 'Google Calendar y pagos pendientes por mes')),
-      el('div', { class: 'ini-dos' }, el('div', {}, el('div', { class: 'ini-sub' }, '📅 Agenda (Google Calendar)'), ag), el('div', {}, el('div', { class: 'ini-sub' }, '💸 Pagos pendientes por mes'), pg))));
+      el('div', {}, el('div', {}, el('div', { class: 'ini-sub' }, '📅 Agenda (Google Calendar)'), ag), el('div', {}, el('div', { class: 'ini-sub' }, '💸 Pagos pendientes por mes'), pg))));
     agendaGoogle(ag); pagosPendientes(pg);
     c.append(el('section', { class: 'ini-grupo', style: '--gc:#7a3b5c' }, el('div', { class: 'ini-gt' }, el('h3', {}, 'Mi calendario'), el('span', {}, 'Mi rutina, notas y tareas')),
       el('div', { class: 'ini-cards' }, el('button', { class: 'ini-card', onclick: () => mostrar('victoria') },
