@@ -153,7 +153,7 @@ const CARPETA_VENTAS = '1e5zb2Brmo4jV3-EDNshITUjcaopCB07-';
 function deudaAlDia() {
   if (window._deudaAlDia || !esJefa()) return window._deudaAlDia || Promise.resolve();
   const importar = () => new Promise(ok => {
-    const fr = el('iframe', { src: 'cobranzas.html?v=101&solo=importar', style: 'display:none' });
+    const fr = el('iframe', { src: 'cobranzas.html?v=102&solo=importar', style: 'display:none' });
     const fin = () => { window.removeEventListener('message', on); fr.remove(); ok(); };
     const on = async e => {
       if (e.origin !== location.origin) return;
@@ -431,13 +431,51 @@ async function indicadoresVentas(lugares, tarj, M) {
     sin(a, 'Bonificaciones y acciones'); sin(b, 'Blanco y demo'); sin(c, 'Margen bruto');
   }
 }
+// Este mes contra el anterior: kilos, días de facturación y venta (sale de chess_kilos, sql/chess-ventas.sql versión 3).
+// Día de facturación = día con ventas; no cuenta el que facturó menos del 10% del promedio (ej. un domingo con una sola factura).
+async function compararMes(box, M) {
+  const hoy = new Date(), z = n => String(n).padStart(2, '0'), ant = new Date(hoy.getFullYear(), hoy.getMonth() - 1, 1);
+  const mes = iso(hoy).slice(0, 7), mesA = ant.getFullYear() + '-' + z(ant.getMonth() + 1), diasA = new Date(hoy.getFullYear(), hoy.getMonth(), 0).getDate();
+  const nom = d => d.toLocaleDateString('es-AR', { month: 'long' }), aviso = t => box.replaceChildren(el('p', { class: 'cm-nota' }, t));
+  try {
+    const r = await sb.rpc('chess_kilos', { p_desde: mesA + '-01', p_hasta: iso(hoy) });
+    if (r.error || !r.data) return aviso('⚖️ Para ver los kilos y los días de facturación contra el mes anterior falta correr el SQL actualizado (sql/chess-ventas.sql).');
+    const dias = (r.data.dias || []).map(x => ({ f: String(x.fecha).slice(0, 10), kg: +x.kilos || 0, $: +x.venta || 0, listo: x.listo }));
+    const nA = dias.filter(x => x.f.startsWith(mesA) && x.listo).length, pend = dias.filter(x => x.f.startsWith(mes) && !x.listo).length + (dias.some(x => x.f.startsWith(mes)) ? 0 : 1);
+    if (nA < diasA || pend) return aviso(`⏳ Trayendo de Chess los kilos: ${nom(ant)} va ${nA} de ${diasA} días${pend ? ' y falta terminar ' + nom(hoy) : ''}. Se completa solo en las próximas horas.`);
+    const fact = m => { const v = dias.filter(x => x.f.startsWith(m) && x.$ > 0), p = v.reduce((a, x) => a + x.$, 0) / (v.length || 1); return v.filter(x => x.$ >= p * 0.1); };
+    // los totales suman todos los días del mes; "a igual cantidad de días" corta en el último día de facturación comparable
+    const sum = (m, hasta) => dias.filter(x => x.f.startsWith(m) && x.f <= hasta).reduce((a, x) => ({ kg: a.kg + x.kg, $: a.$ + x.$ }), { kg: 0, $: 0 });
+    const F = fact(mes), A = fact(mesA), n = Math.min(F.length, A.length), fin = mes + '-31', finA = mesA + '-31';
+    if (!F.length || !A.length) return aviso('Todavía no hay días de facturación este mes para comparar.');
+    const corte = n < A.length ? A[n - 1].f : finA;
+    const E = Object.assign(sum(mes, fin), { d: F.length }), I = Object.assign(sum(mesA, corte), { d: n }), T = Object.assign(sum(mesA, finA), { d: A.length });
+    const K = x => Math.round(x).toLocaleString('es-AR') + ' kg', D = x => x + (x === 1 ? ' día' : ' días'), P = (a, b) => b ? (a / b - 1) * 100 : 0;
+    const dif = (a, b) => { const p = P(a, b); return el('span', { class: 'cm-dif ' + (Math.abs(p) < 0.5 ? '' : p > 0 ? 'sube' : 'baja') }, Math.abs(p) < 0.5 ? '= igual' : (p > 0 ? '▲ ' : '▼ ') + Math.abs(p).toLocaleString('es-AR', { maximumFractionDigits: 1 }) + '%'); };
+    const dd = E.d - T.d, fila = (t, f, g, d) => el('tr', {}, el('td', {}, t), el('td', {}, el('b', {}, f(E))), el('td', {}, f(I)), el('td', {}, d || dif(g(E), g(I))), el('td', {}, f(T)));
+    const fc = f => f.split('-').reverse().slice(0, 2).join('/');
+    const ritmo = P(E.kg / E.d, T.kg / T.d), masR = Math.abs(ritmo) < 0.5 ? 'al mismo ritmo que' : `un ${Math.abs(ritmo).toLocaleString('es-AR', { maximumFractionDigits: 1 })}% ${ritmo > 0 ? 'más' : 'menos'} por día que`;
+    const prov = {}; (r.data.prov || []).forEach(x => { const f = String(x.fecha).slice(0, 10), k = String(x.proveedor).replace(/^\d+\s*-\s*/, ''), o = prov[k] || (prov[k] = { k, e: 0, i: 0, t: 0 }), kg = +x.kilos || 0; if (f.startsWith(mes)) o.e += kg; else if (f.startsWith(mesA)) { o.t += kg; if (f <= corte) o.i += kg; } });
+    const cab = t => el('tr', {}, el('th', {}, t), el('th', {}, `${nom(hoy)} (al ${fc(dias[dias.length - 1].f)})`), el('th', {}, `${nom(ant)}, mismos días (al ${fc(corte === finA ? mesA + '-' + diasA : corte)})`), el('th', {}, 'Diferencia'), el('th', {}, `${nom(ant)} completo`));
+    box.replaceChildren(
+      el('p', { class: 'cm-res' }, `Llevamos ${K(E.kg)} en ${D(E.d)} de facturación. En ${nom(ant)} fueron ${K(T.kg)} en ${D(T.d)}. Estamos vendiendo ${masR} en ${nom(ant)}.`),
+      el('div', { class: 'cm-sc' }, el('table', { class: 'cm-t' }, el('thead', {}, cab('')), el('tbody', {},
+        fila('📆 Días de facturación', x => D(x.d), x => x.d, el('span', { class: 'cm-dif' }, dd === 0 ? 'igual al mes completo' : `${Math.abs(dd)} ${dd < 0 ? 'menos' : 'más'} que el mes completo`)),
+        fila('⚖️ Kilos vendidos', x => K(x.kg), x => x.kg), fila('⚖️ Kilos por día', x => K(x.kg / x.d), x => x.kg / x.d),
+        fila('💵 Venta', x => M(x.$), x => x.$), fila('💵 Venta por día', x => M(x.$ / x.d), x => x.$ / x.d)))),
+      el('details', { class: 'cm-det' }, el('summary', {}, 'Kilos por proveedor'), el('div', { class: 'cm-sc' }, el('table', { class: 'cm-t' }, el('thead', {}, cab('Proveedor')), el('tbody', {},
+        Object.values(prov).sort((a, b) => b.t + b.e - a.t - a.e).map(o => el('tr', {}, el('td', {}, o.k), el('td', {}, el('b', {}, K(o.e))), el('td', {}, K(o.i)), el('td', {}, o.i > 0 ? dif(o.e, o.i) : '—'), el('td', {}, K(o.t))))))),
+      el('p', { class: 'cm-nota' }, 'Kilos según el peso cargado en Chess, con las devoluciones restadas. Venta: blanco sin IVA + demo con IVA. No cuento como día de facturación el que tuvo menos del 10% de la venta promedio.')));
+  } catch (e) { console.warn('comparación de meses', e); aviso('No pude armar la comparación con el mes anterior.'); }
+}
 async function indicadoresInicio(box) {
   const tarj = (icono, titulo, valor, sub, tono, id) => el('button', { class: 'ini-kpi ' + (tono || ''), onclick: () => mostrar(id) },
     el('span', { class: 'ik-t' }, icono + ' ' + titulo), el('b', { class: 'ik-v' }, valor), el('small', {}, sub));
   const M = n => '$ ' + (Math.abs(n) / 1e6).toLocaleString('es-AR', { maximumFractionDigits: 1 }) + ' M';
-  const g1 = el('div', { class: 'ini-kpis' }), g2 = el('div', { class: 'ini-kpis' }), g3 = el('div', { class: 'ini-kpis' });
+  const g1 = el('div', { class: 'ini-kpis' }), g2 = el('div', { class: 'ini-kpis' }), g3 = el('div', { class: 'ini-kpis' }), cm = el('div', { class: 'cm' }, el('small', {}, 'Cargando…'));
   const tit = (t, sub) => el('div', { class: 'ini-gt ini-gt-sm' }, el('h3', {}, t), el('span', {}, sub));
-  box.append(tit('Cobranzas', 'deuda de clientes'), g1, tit('Ventas y márgenes', 'del mes, según la API de Chess'), g2, tit('Controles', 'pedidos trabados'), g3);
+  box.append(tit('Cobranzas', 'deuda de clientes'), g1, tit('Ventas y márgenes', 'del mes, según la API de Chess'), g2, tit('Este mes contra el anterior', 'kilos y días de facturación'), cm, tit('Controles', 'pedidos trabados'), g3);
+  compararMes(cm, M);
   const ph = dest => { const e = el('div', { class: 'ini-kpi vacio' }, el('small', {}, 'Cargando…')); dest.append(e); return e; };
   const puesto = (e, nuevo) => e.replaceWith(nuevo);
   const a = ph(g1), b = ph(g3);
