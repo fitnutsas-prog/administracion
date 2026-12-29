@@ -268,3 +268,6 @@ details.tarjeta summary{cursor:pointer;font-weight:600}
 .cm-sc{overflow-x:auto}.cm-t{width:100%;border-collapse:collapse;font-size:15px;min-width:640px}.cm-t th{font-size:12px;color:var(--suave);font-weight:700;text-align:right;padding:6px 8px;border-bottom:2px solid var(--borde)}
 .cm-t td{padding:9px 8px;text-align:right;border-bottom:1px solid var(--borde);white-space:nowrap}.cm-t th:first-child,.cm-t td:first-child{text-align:left}.cm-t td b{font-size:17px}
 .cm-dif{font-weight:700;color:var(--suave)}.cm-dif.sube{color:var(--acento)}.cm-dif.baja{color:var(--rojo)}.cm-det{margin-top:10px}.cm-det summary{cursor:pointer;font-weight:600;color:var(--marca)}
+
+/* Pagos pendientes: una columna por mes */
+.pg-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(255px,1fr));gap:14px}.pg-col{background:#fff;border:1px solid var(--borde);border-radius:14px;padding:12px 14px;min-width:0}.pg-col h4{margin:0 0 6px;text-transform:capitalize;font-size:17px;color:var(--marca)}.pg-col .pg-c{min-width:0;overflow-wrap:anywhere}.pg-sec.mal{color:var(--rojo)}

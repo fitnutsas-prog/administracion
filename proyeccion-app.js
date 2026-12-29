@@ -52,7 +52,7 @@ window.verProyeccion=async function(c){
     const deb=pA*IVA*kD,cred=compras/1.21*IVA*kC,si=+inp.saldoIva||0,ld=+inp.libreDisp||0,rp=+inp.retPerc||0;
     const st=deb-cred-si,iva=st>0?st-ld-rp:st,perc=pA*rate;
     const vA=acA+(curso?(A[curso]||0):0),vB=acB+(curso?(B[curso]||0):0),debH=vA*IVA*kD,stH=debH-cred-si,ivaH=stH>0?stH-ld-rp:stH;
-    const pend=flujo?sum((flujo.pendientes||[]).map(x=>+x.monto||0)):0;
+    const pend=flujo?sum((flujo.pendientes||[]).filter(x=>String(x.fecha).startsWith(mes)).map(x=>+x.monto||0)):0;
     const dispo=['banco','fci','adelanto','efectivo','cheques'].reduce((s,k)=>s+(+inp[k]||0),0);
     const cc=inp.ctasctes!=null&&inp.ctasctes!==''?+inp.ctasctes:deuda;
     return {ci,imp,vA,vB,debH,stH,ivaH,st,si,ld,rp,kD,kC,cred,compras,desdeFlujo:!(inp.compras!=null&&inp.compras!==''),acA,acB,pA0,pA,pB,pT:pA+pB,aj,deb,cred,iva,perc,rate,pend,dispo,cc,cierre:dispo+cc-pend-Math.max(iva,0)-perc,promA:cerr.length?acA/cerr.length:0,promB:cerr.length?acB/cerr.length:0,hoyA:curso?(A[curso]||0):0,hoyB:curso?(B[curso]||0):0};
@@ -80,7 +80,7 @@ window.verProyeccion=async function(c){
   function pintar(){
     const k=calc(),mesN=MESES[m][0].toUpperCase()+MESES[m].slice(1)+' '+y,[g1,g2]=graf(k);
     const pctB=k.pT?k.pB/k.pT:0;
-    const fl=flujo&&(flujo.pendientes||[]).filter(x=>x.monto);
+    const fl=flujo&&(flujo.pendientes||[]).filter(x=>x.monto&&String(x.fecha).startsWith(mes)); // el flujo también trae el mes que viene
     const wf=[['Disponibilidades',k.dispo],['Cuentas corrientes',k.cc],['Pagos pendientes',-k.pend],['IVA estimado',-Math.max(k.iva,0)],['Percepciones',-k.perc]];
     let run=0,lo=0,hi=0;const pts=wf.map(([n,v])=>{const a=run;run+=v;lo=Math.min(lo,a,run);hi=Math.max(hi,a,run);return[n,v,a,run]});const sp=(hi-lo)||1,X=v=>(v-lo)/sp*100;
     const ant=1;

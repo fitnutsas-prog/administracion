@@ -153,7 +153,7 @@ const CARPETA_VENTAS = '1e5zb2Brmo4jV3-EDNshITUjcaopCB07-';
 function deudaAlDia() {
   if (window._deudaAlDia || !esJefa()) return window._deudaAlDia || Promise.resolve();
   const importar = () => new Promise(ok => {
-    const fr = el('iframe', { src: 'cobranzas.html?v=102&solo=importar', style: 'display:none' });
+    const fr = el('iframe', { src: 'cobranzas.html?v=103&solo=importar', style: 'display:none' });
     const fin = () => { window.removeEventListener('message', on); fr.remove(); ok(); };
     const on = async e => {
       if (e.origin !== location.origin) return;
@@ -621,16 +621,22 @@ async function pagosPendientes(box) {
     if (!d) d = await flujoDesdeDrive(box, msg);
     if (!d) return;
     const hoy = iso(new Date()), M = n => (n < 0 ? '−' : '') + '$ ' + Math.abs(Math.round(n)).toLocaleString('es-AR');
-    const lista = (d.pendientes || []).filter(p => p.monto);
-    const venc = lista.filter(p => p.fecha < hoy), prox = lista.filter(p => p.fecha >= hoy), tot = x => x.reduce((a, p) => a + p.monto, 0);
-    const fa = p => p.fecha.split('-').reverse().slice(0, 2).join('/');
-    const fila = (p, cls) => el('div', { class: 'pg-fila ' + cls }, el('span', { class: 'pg-f' }, fa(p)), el('span', { class: 'pg-c', title: p.nota || '' }, p.concepto), el('b', {}, M(p.monto)));
-    const viejo = d.mes !== hoy.slice(0, 7);
-    box.replaceChildren(
-      el('div', { class: 'pg-tot' }, el('div', {}, el('small', {}, 'Pendiente en total'), el('b', {}, M(tot(lista)))), venc.length ? el('div', { class: 'mal' }, el('small', {}, 'Ya vencido, sin marcar pagado'), el('b', {}, M(tot(venc)))) : ''),
-      venc.length ? el('div', { class: 'pg-sec' }, 'Vencidos (fecha pasada)') : '', ...venc.map(p => fila(p, 'venc')),
-      el('div', { class: 'pg-sec' }, 'Por pagar'), ...(prox.length ? prox.map(p => fila(p, '')) : [el('p', { class: 'ag-vacio' }, 'No quedan pagos pendientes este mes.')]),
-      el('small', { class: 'pg-pie' }, (viejo ? '⚠ Es el flujo de ' + d.hoja + ', no del mes actual. ' : '') + 'Datos del flujo de caja del ' + String(d.generado || '').slice(0, 10).split('-').reverse().join('/') + '.'));
+    const lista = (d.pendientes || []).filter(p => p.monto && p.fecha).sort((a, b) => a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0), tot = x => x.reduce((a, p) => a + p.monto, 0);
+    const fa = p => p.fecha.split('-').reverse().slice(0, 2).join('/'), conc = p => String(p.concepto).replace(/\s*\(?\d+\/\d+\)?$/, '');
+    const fila = p => el('div', { class: 'pg-fila ' + (p.fecha < hoy ? 'venc' : '') }, el('span', { class: 'pg-f' }, fa(p)), el('span', { class: 'pg-c', title: p.nota || '' }, conc(p)), el('b', {}, M(p.monto)));
+    // una columna por mes: siempre este mes y el que viene, más cualquier otro que tenga pagos sin marcar
+    const h = new Date(), sig = new Date(h.getFullYear(), h.getMonth() + 1, 1), k = x => x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0');
+    const meses = [...new Set([k(h), k(sig), ...lista.map(p => p.fecha.slice(0, 7))])].sort();
+    const col = m => {
+      const l = lista.filter(p => p.fecha.startsWith(m)), venc = l.filter(p => p.fecha < hoy), prox = l.filter(p => p.fecha >= hoy), [a, n] = m.split('-').map(Number);
+      return el('div', { class: 'pg-col' }, el('h4', {}, new Date(a, n - 1, 1).toLocaleDateString('es-AR', { month: 'long' }) + (a !== h.getFullYear() ? ' ' + a : '')),
+        el('div', { class: 'pg-tot' }, el('div', {}, el('small', {}, 'Pendiente'), el('b', {}, M(tot(l))))),
+        venc.length ? el('div', { class: 'pg-sec mal' }, 'Vencido sin marcar pagado · ' + M(tot(venc))) : null, venc.map(fila),
+        prox.length ? el('div', { class: 'pg-sec' }, 'Por pagar · ' + M(tot(prox))) : null, prox.map(fila),
+        l.length ? null : el('p', { class: 'ag-vacio' }, 'No hay pagos pendientes cargados.'));
+    };
+    box.replaceChildren(el('div', { class: 'pg-cols' }, meses.map(col)),
+      el('small', { class: 'pg-pie' }, `Total de los ${meses.length} meses: ${M(tot(lista))}. Datos del flujo de caja del ${String(d.generado || '').slice(0, 10).split('-').reverse().join('/')}.`));
   } catch (e) { msg('No pude leer el flujo de caja (' + ((e && e.message) || e) + ').'); }
 }
 function verInicio(c) {
@@ -647,8 +653,8 @@ function verInicio(c) {
   indicadoresInicio(kpis);
   if (esJefa()) {
     const ag = el('div', { class: 'ini-agenda' }, el('small', {}, 'Cargando tu calendario…')), pg = el('div', { class: 'ini-pagos' }, el('small', {}, 'Cargando pagos…'));
-    c.append(el('section', { class: 'ini-grupo', style: '--gc:#a35f00' }, el('div', { class: 'ini-gt' }, el('h3', {}, 'Mi agenda y pagos'), el('span', {}, 'Google Calendar y pagos pendientes del mes')),
-      el('div', { class: 'ini-dos' }, el('div', {}, el('div', { class: 'ini-sub' }, '📅 Agenda (Google Calendar)'), ag), el('div', {}, el('div', { class: 'ini-sub' }, '💸 Pagos pendientes del mes'), pg))));
+    c.append(el('section', { class: 'ini-grupo', style: '--gc:#a35f00' }, el('div', { class: 'ini-gt' }, el('h3', {}, 'Mi agenda y pagos'), el('span', {}, 'Google Calendar y pagos pendientes por mes')),
+      el('div', { class: 'ini-dos' }, el('div', {}, el('div', { class: 'ini-sub' }, '📅 Agenda (Google Calendar)'), ag), el('div', {}, el('div', { class: 'ini-sub' }, '💸 Pagos pendientes por mes'), pg))));
     agendaGoogle(ag); pagosPendientes(pg);
     c.append(el('section', { class: 'ini-grupo', style: '--gc:#7a3b5c' }, el('div', { class: 'ini-gt' }, el('h3', {}, 'Mi calendario'), el('span', {}, 'Mi rutina, notas y tareas')),
       el('div', { class: 'ini-cards' }, el('button', { class: 'ini-card', onclick: () => mostrar('victoria') },
