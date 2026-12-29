@@ -153,7 +153,7 @@ const CARPETA_VENTAS = '1e5zb2Brmo4jV3-EDNshITUjcaopCB07-';
 function deudaAlDia() {
   if (window._deudaAlDia || !esJefa()) return window._deudaAlDia || Promise.resolve();
   const importar = () => new Promise(ok => {
-    const fr = el('iframe', { src: 'cobranzas.html?v=108&solo=importar', style: 'display:none' });
+    const fr = el('iframe', { src: 'cobranzas.html?v=109&solo=importar', style: 'display:none' });
     const fin = () => { window.removeEventListener('message', on); fr.remove(); ok(); };
     const on = async e => {
       if (e.origin !== location.origin) return;
@@ -480,6 +480,7 @@ function porQueKilos({ E, T, F, A, prov, mes, mesA, act, ant, hoy, M }) {
   const lado = dif < 0 ? 'menos' : 'más', mismo = eD * eR > 0, tot = Math.abs(eD) + Math.abs(eR), pesoD = tot ? Math.abs(eD) / tot : 0;
   let v;
   if (chico(eD) && chico(eR)) v = `Los kilos están casi iguales que en ${ant}: ni los días ni la venta por día cambiaron mucho.`;
+  else if (E.d === T.d) v = `Ya tuvimos los mismos días que todo ${ant} (${E.d}), así que los días no explican la diferencia: ${xRitmo}.`;
   else if (chico(dif)) v = `Los kilos quedaron casi iguales porque una cosa compensó a la otra: ${xDias}, pero ${xRitmo}.`;
   else if (!mismo && !chico(eD) && !chico(eR)) v = Math.abs(eD) > Math.abs(eR) ? `Hay ${lado} kilos por los días: ${xDias}. No es por la venta diaria, porque ${xRitmo}.` : `Hay ${lado} kilos por la venta diaria: ${xRitmo}. No es por los días, porque ${xDias}.`;
   else if (pesoD >= 0.65) v = `Hay ${lado} kilos sobre todo por los días (${Math.round(pesoD * 100)}% de la diferencia): ${xDias}.` + (chico(eR) ? '' : ` Pero además ${xRitmo}.`);
@@ -508,7 +509,7 @@ function porQueKilos({ E, T, F, A, prov, mes, mesA, act, ant, hoy, M }) {
   return {
     corto: el('div', {}, el('p', { class: 'pk-v' }, [v, motivo, falta].filter(Boolean).join(' ')),
       el('div', { class: 'pk pk-cajas' },
-        caja('📆 Por los días', S(eD), E.d === T.d ? 'misma cantidad' : `${D(E.d - T.d)} ${E.d < T.d ? 'menos' : 'más'}`, tono(eD)),
+        caja('📆 Por los días', S(eD), E.d === T.d ? `los mismos ${E.d} días` : `${D(E.d - T.d)} ${E.d < T.d ? 'menos' : 'más'}`, tono(eD)),
         caja('⚡ Por la venta diaria', S(eR), `${pp} ${pr < 0 ? 'menos' : 'más'} por día`, tono(eR)),
         caja('🛒 Vendemos por día', N(rE) + ' kg', `${ant}: ${N(rT)} kg`),
         caja('💵 Venta por día', M(E.$ / E.d), `${ant}: ${M(T.$ / T.d)}`))),
