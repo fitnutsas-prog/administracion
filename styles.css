@@ -278,3 +278,11 @@ details.tarjeta summary{cursor:pointer;font-weight:600}
 .pg-det .pg-c small span{display:inline-block;white-space:pre}
 .pg-fut>summary{display:flex;align-items:center;gap:10px;cursor:pointer;list-style:none}.pg-fut>summary::-webkit-details-marker{display:none}
 .pg-fut>summary h4{margin:0}.pg-fut>summary small{color:var(--suave);flex:1}.pg-fut>summary::after{content:'Ver ▾';color:var(--marca);font-size:13px;font-weight:600}.pg-fut[open]>summary::after{content:'Cerrar ▴'}
+.pk{background:#f6f8fb;border-radius:14px;padding:14px;margin:0 0 14px}.pk h4{margin:0 0 6px;font-size:17px;color:var(--marca)}.pk-v{margin:0;font-size:16px;line-height:1.45}
+.pk-cajas{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin:12px 0}.pk-caja{background:#fff;border:1px solid var(--borde);border-radius:12px;padding:10px 12px}.pk-caja small,.pk-caja span{display:block;color:var(--suave);font-size:13px}.pk-caja b{display:block;font-size:21px;margin:2px 0}
+.pk b.sube{color:var(--acento)}.pk b.baja{color:var(--rojo)}.pk h5{margin:0 0 4px;font-size:14px}.pk .pk-h{margin-top:14px}
+.pk-dos{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:4px 24px}.pk-dos h5{color:var(--suave);font-size:13px;margin-top:6px}.pk-l{list-style:none;margin:0;padding:0;font-size:14px}.pk-l li{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px solid var(--borde)}.pk-l b{white-space:nowrap}
+.pk-g{position:relative;background:#fff;border:1px solid var(--borde);border-radius:12px;padding:6px 0}.pk-g svg{display:block;width:100%;height:auto;touch-action:pan-y}.pk-g text{font-size:12px;fill:var(--suave)}
+.pk-ley{display:flex;gap:16px;font-size:13px;margin-bottom:6px;text-transform:capitalize}.pk-ley i{display:inline-block;width:16px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle}
+.pk-tip{position:absolute;top:14px;background:#fff;border:1px solid var(--borde);border-radius:10px;padding:8px 10px;font-size:13px;box-shadow:0 4px 14px #0a1a3f22;pointer-events:none;white-space:nowrap}.pk-tip small{color:var(--suave)}
+@media(max-width:560px){.pk-g{overflow-x:auto}.pk-g svg{min-width:520px}}
