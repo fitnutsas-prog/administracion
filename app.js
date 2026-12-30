@@ -88,7 +88,7 @@ async function iniciar() {
 
 // ───────── menú ─────────
 // Cada herramienta de Apps Script se muestra tal cual (con sus colores y sus botones), dentro de la app.
-const MODULOS = { calendario: verCalendario, mensajes: verMensajesApp, mati: verMatiApp, pedidos: verPedidosApp, cobranzas: verCobranzasApp, precios: verPreciosApp, margen: (c) => verMargen(c), victoria: (c) => verVictoria(c), proyeccion: (c) => verProyeccion(c) };
+const MODULOS = { calendario: verCalendario, mensajes: verMensajesApp, mati: verMatiApp, pedidos: verPedidosApp, cobranzas: verCobranzasApp, precios: verPreciosApp, margen: (c) => verMargen(c), victoria: (c) => verVictoria(c), proyeccion: (c) => verProyeccion(c), cierre: (c) => esJefa() ? verCierre(c) : verInicio(c) };
 function armarMenu() { /* sin barra de arriba: se navega desde el Inicio */ }
 function pintarMenu(id) {
   const nav = $('menu');
@@ -100,7 +100,7 @@ function mostrar(id) {
   vista = id;
   pintarMenu(id);
   const h = herramientas.find(x => x.id === id);
-  $('titulo').textContent = h ? h.nombre : ({ clave: 'Cambiar contraseña', usuarios: 'Usuarios y autorizaciones', margen: 'Margen bruto en detalle', victoria: 'Mi calendario', proyeccion: 'Proyección de ventas' }[id] || 'Inicio');
+  $('titulo').textContent = h ? h.nombre : ({ clave: 'Cambiar contraseña', usuarios: 'Usuarios y autorizaciones', margen: 'Margen bruto en detalle', victoria: 'Mi calendario', proyeccion: 'Proyección de ventas', cierre: 'Cierre de mes' }[id] || 'Inicio');
   const c = $('contenido'); c.replaceChildren();
   document.getElementById('app')?.classList.remove('ancho');
   if (id === 'inicio') return verInicio(c);
@@ -153,7 +153,7 @@ const CARPETA_VENTAS = '1e5zb2Brmo4jV3-EDNshITUjcaopCB07-';
 function deudaAlDia() {
   if (window._deudaAlDia || !esJefa()) return window._deudaAlDia || Promise.resolve();
   const importar = () => new Promise(ok => {
-    const fr = el('iframe', { src: 'cobranzas.html?v=121&solo=importar', style: 'display:none' });
+    const fr = el('iframe', { src: 'cobranzas.html?v=122&solo=importar', style: 'display:none' });
     const fin = () => { window.removeEventListener('message', on); fr.remove(); ok(); };
     const on = async e => {
       if (e.origin !== location.origin) return;
@@ -805,10 +805,11 @@ function verInicio(c) {
   const fecha = hoy.toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' });
   const dispo = id => herramientas.find(x => x.id === id);
   const usados = new Set();
-  const kpis = el('div', { class: 'ini-ind' });
+  const kpis = el('div', { class: 'ini-ind' }), dia = esJefa() ? el('section', { class: 'td' }) : null;
   c.append(el('div', { class: 'ini-hero' },
     el('div', {}, el('h2', {}, `${saludo}${nombre ? ', ' + nombre : ''} 👋`), el('p', {}, fecha.charAt(0).toUpperCase() + fecha.slice(1))),
-    el('button', { class: 'sec', onclick: () => mostrar(esJefa() ? 'victoria' : 'calendario') }, esJefa() ? '📅 Mi calendario de hoy' : '📅 Ver las tareas de hoy')), kpis);
+    el('button', { class: 'sec', onclick: () => mostrar(esJefa() ? 'victoria' : 'calendario') }, esJefa() ? '📅 Mi calendario de hoy' : '📅 Ver las tareas de hoy')), ...(dia ? [dia] : []), kpis);
+  if (dia) tuDia(dia);
   indicadoresInicio(kpis);
   if (esJefa()) {
     const ag = el('div', { class: 'ini-agenda' }, el('small', {}, 'Cargando tu calendario…')), pg = el('div', { class: 'ini-pagos' }, el('small', {}, 'Cargando pagos…'));
@@ -819,7 +820,9 @@ function verInicio(c) {
       el('div', { class: 'ini-cards' }, el('button', { class: 'ini-card', onclick: () => mostrar('victoria') },
         el('span', { class: 'ini-ic' }, '🗓️'), el('span', { class: 'ini-tx' }, el('b', {}, 'Calendario de Victoria'), el('small', {}, 'Rutina diaria, semanal y de cierre de mes, con notas y reuniones.')), el('span', { class: 'ini-go' }, '→')),
         el('button', { class: 'ini-card', onclick: () => mostrar('proyeccion') },
-          el('span', { class: 'ini-ic' }, '📈'), el('span', { class: 'ini-tx' }, el('b', {}, 'Proyección de ventas'), el('small', {}, 'Cómo cierra el mes: ventas de Chess, impuestos, pagos y resultado.')), el('span', { class: 'ini-go' }, '→')))));
+          el('span', { class: 'ini-ic' }, '📈'), el('span', { class: 'ini-tx' }, el('b', {}, 'Proyección de ventas'), el('small', {}, 'Cómo cierra el mes: ventas de Chess, impuestos, pagos y resultado.')), el('span', { class: 'ini-go' }, '→')),
+        el('button', { class: 'ini-card', onclick: () => mostrar('cierre') },
+          el('span', { class: 'ini-ic' }, '🏁'), el('span', { class: 'ini-tx' }, el('b', {}, 'Cierre de mes'), el('small', {}, 'Cómo cerró cada mes contra lo proyectado y contra el anterior.')), el('span', { class: 'ini-go' }, '→')))));
   }
   INICIO.forEach(g => {
     const items = g.items.filter(x => dispo(x.id));

@@ -19,9 +19,13 @@ const CORR=[['compras','Compras del mes con IVA'],['saldoIva','IVA · saldo téc
 function num(s){s=String(s||'').trim();if(!s)return null;s=s.replace(/\$|\s/g,'').replace(/−/g,'-');if(/,\d{1,2}$/.test(s))s=s.replace(/\./g,'').replace(',','.');else s=s.replace(/[.,](?=\d{3}(\D|$))/g,'');const n=Number(s);return isFinite(n)?n:null}
 const row=(k,v,cls)=>`<div class="pj-row ${cls||''}"><span>${k}</span><b>${v}</b></div>`;
 
-window.verProyeccion=async function(c){
+const habiles=(yy,mm)=>{const l=[];for(let d=new Date(yy,mm,1);d.getMonth()===mm;d.setDate(d.getDate()+1)){const w=d.getDay();if(w>=1&&w<=5&&!FER.has(iso(d)))l.push(iso(d))}return l};
+window.habilesDe=habiles; // también la usan "Tu día" y el cierre de mes
+// op.oculto: calcula y guarda la estimación del mes sin mostrar nada (lo pide el Inicio para que esté siempre al día)
+window.verProyeccion=async function(c,op){
+  const oculto=!!(op&&op.oculto);
   const R=document.createElement('div');R.className='pj';R.innerHTML='<p class="pj-n">Cargando ventas de Chess…</p>';c.replaceChildren(R);
-  document.getElementById('app')?.classList.add('ancho');
+  if(!oculto)document.getElementById('app')?.classList.add('ancho');
   const hoy=new Date();hoy.setHours(0,0,0,0);
   const y=hoy.getFullYear(),m=hoy.getMonth(),mes=y+'-'+pad(m+1),hoyI=iso(hoy);
   const fa=new Date(y,m-1,1),mesA=fa.getFullYear()+'-'+pad(fa.getMonth()+1),fs=new Date(y,m+1,1),mesS=fs.getFullYear()+'-'+pad(fs.getMonth()+1);
@@ -42,7 +46,6 @@ window.verProyeccion=async function(c){
   const A={},B={},C={};
   (rv.data||[]).forEach(x=>{if(x.empresa===1)A[x.fecha]=+x.neto||0;else if(x.empresa===2)B[x.fecha]=+x.final||0;C[x.fecha]=(C[x.fecha]||0)+(+x.costo||0)});
   if(rv.error||!Object.keys(C).some(f=>f.startsWith(mes))){R.innerHTML='<p class="pj-n">Todavía no hay ventas de este mes. Se cargan solas desde Chess, de lunes a sábado.</p>';return}
-  const habiles=(yy,mm)=>{const l=[];for(let d=new Date(yy,mm,1);d.getMonth()===mm;d.setDate(d.getDate()+1)){const w=d.getDay();if(w>=1&&w<=5&&!FER.has(iso(d)))l.push(iso(d))}return l};
   const dias=habiles(y,m),diasA=habiles(fa.getFullYear(),fa.getMonth()),cerr=dias.filter(d=>d<hoyI),rest=dias.length-cerr.length;
   const tot=(o,pre,hasta)=>sum(Object.keys(o).filter(f=>f.startsWith(pre)&&(!hasta||f<hasta)).map(f=>o[f])); // suma todos los días, también sábados facturados
   const nA=tot(A,mesA),nB=tot(B,mesA),nT=nA+nB,hayA=nT>0;
@@ -222,9 +225,10 @@ ${ref?`<div class="pj-est ${estado}"><i>${estado==='mej'?'🚀':estado==='ok'?'�
   const filaPlata=([f,l])=>`<label class="pj-row pj-ed"><span>${l}</span><input data-k="${f}" inputmode="decimal" autocomplete="off" placeholder="escribí acá" class="${+base[f]<0?'mal':''}" value="${base[f]!=null&&base[f]!==''?(+base[f]<0?'−':'')+nf.format(Math.abs(base[f])):''}"></label>`;
   const campo=(f,l,v)=>`<label>${l}<input data-k="${f}" inputmode="decimal" placeholder="—" value="${v!=null&&v!==''?nf.format(v):''}"></label>`;
   let k=pintar();
-  Promise.race([typeof stockValorizado==='function'?stockValorizado().catch(()=>null):null,new Promise(ok=>setTimeout(ok,20000,null))]).then(v=>{stk=v||null;if(!R.isConnected)return;if(!escribe())k=pintar();guardarEst()});
+  const listo=Promise.race([typeof stockValorizado==='function'?stockValorizado().catch(()=>null):null,new Promise(ok=>setTimeout(ok,20000,null))]).then(v=>{stk=v||null;if(!R.isConnected)return;if(!escribe())k=pintar();guardarEst()});
   // se mantiene al día sola: trae el Excel de deuda más nuevo y vuelve a leer todo cada 10 minutos (salvo que se esté escribiendo)
   const escribe=()=>R.contains(document.activeElement)&&document.activeElement.tagName==='INPUT';
+  if(oculto)return listo;
   if(typeof deudaAlDia==='function')deudaAlDia().then(async()=>{const a=deuda;window._filasDeuda=null;await leerDeuda();if(a!==deuda&&R.isConnected&&!escribe())pintar()}).catch(()=>{});
   const cada=setInterval(()=>{if(!R.isConnected)return clearInterval(cada);if(!escribe()&&!abiertos.size&&!document.hidden){clearInterval(cada);window.verProyeccion(c)}},6e5);
   // deja guardado cómo venía el mes: el mes que viene lo usa para comparar y para arrastrar el saldo de IVA
