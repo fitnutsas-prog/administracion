@@ -23,7 +23,7 @@ const dif = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
 const nada = t => el('p', { class: 'td-n' }, t);
 
 async function pagos(hoy) {
-  const d = await cfg('FLUJO_PENDIENTES'); if (!d) return [nada('Todavía no llegó el flujo de caja.')];
+  const d = nombrarPagos(await cfg('FLUJO_PENDIENTES')); if (!d) return [nada('Todavía no llegó el flujo de caja.')];
   const l = (d.pendientes || []).filter(p => p.monto && p.fecha).sort((a, b) => a.fecha < b.fecha ? -1 : 1);
   const nom = p => { const pr = ((p.detalle || [])[0] || {}).proveedor || '', c = String(p.concepto).replace(/\s*\(?\d+\/\d+\)?$/, '').replace(/^Pago /, ''); return /CR[EÉ]DITO/i.test(c) && pr ? 'Nota de crédito ' + pr.replace(' A&B', '') : c; };
   const h = l.filter(p => p.fecha === hoy), v = l.filter(p => p.fecha < hoy), s = l.filter(p => p.fecha > hoy);

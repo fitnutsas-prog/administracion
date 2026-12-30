@@ -153,7 +153,7 @@ const CARPETA_VENTAS = '1e5zb2Brmo4jV3-EDNshITUjcaopCB07-';
 function deudaAlDia() {
   if (window._deudaAlDia || !esJefa()) return window._deudaAlDia || Promise.resolve();
   const importar = () => new Promise(ok => {
-    const fr = el('iframe', { src: 'cobranzas.html?v=124&solo=importar', style: 'display:none' });
+    const fr = el('iframe', { src: 'cobranzas.html?v=125&solo=importar', style: 'display:none' });
     const fin = () => { window.removeEventListener('message', on); fr.remove(); ok(); };
     const on = async e => {
       if (e.origin !== location.origin) return;
@@ -186,6 +186,12 @@ function filasDeuda() {
   return window._filasDeuda.p;
 }
 // Ventas del mes leídas de la API de Chess (Supabase las guarda por día en chess_ventas_dia). Se leen una vez cada 60 s.
+// En el Excel algunos pagos van en una fila que no es la suya ("Extras", "COMERCIO E INDUSTRIA"): el nombre verdadero está en la nota de la celda
+function nombrarPagos(d) {
+  ((d && d.pendientes) || []).forEach(p => { const n = String(p.nota || ''), c = String(p.concepto);
+    if (/^extras/i.test(c) && /ganancias/i.test(n)) p.concepto = 'Anticipo de Ganancias'; else if (/COMERCIO/i.test(c) && /\bplan\b/i.test(n) && /municip/i.test(n)) p.concepto = 'Municipalidad, plan de pagos'; });
+  return d;
+}
 function finMes(mes) { const [a, m] = mes.split('-').map(Number); return mes + '-' + new Date(a, m, 0).getDate(); } // la base rechaza fechas que no existen, como 31/11
 function ventasChess(mes) {
   const vc = window._vChess = window._vChess || {};
@@ -761,6 +767,7 @@ async function pagosPendientes(box) {
     if (fs.data && fs.data.valor) { try { d = JSON.parse(fs.data.valor); } catch (_) {} }
     if (!d) d = await flujoDesdeDrive(box, msg);
     if (!d) return;
+    nombrarPagos(d);
     const hoy = iso(new Date()), M = n => (n < 0 ? '−' : '') + '$ ' + Math.abs(Math.round(n)).toLocaleString('es-AR');
     const lista = (d.pendientes || []).filter(p => p.monto && p.fecha).sort((a, b) => a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0), tot = x => x.reduce((a, p) => a + p.monto, 0);
     const fa = p => p.fecha.split('-').reverse().slice(0, 2).join('/'), conc = p => String(p.concepto).replace(/\s*\(?\d+\/\d+\)?$/, '');
