@@ -91,6 +91,38 @@ const HTML=`
 <select class="vc-filtro" id="vcFiltro"><option value="todas">Todas</option><option value="reu">Solo reuniones</option><option value="pend">Con algo para hacer pendiente</option></select></div><ul class="vc-notas" id="vcNotas"></ul></section>
 <section class="vc-card"><h2>⭐ Mis tareas agregadas</h2><ul class="vc-mias" id="vcMias"></ul></section>`;
 
+// Qué tareas del mes tocan (o quedaron atrasadas) ese día
+function mensualesCon(CHECKS,d){
+ const y=d.getFullYear(),m=d.getMonth(),day=d.getDate(),done=CHECKS[mkey(d)]||{};const out=[];
+ for(const it of MENSUAL){
+  let show=false,late=false,when=it.when;
+  if(it.at){const f=it.at(y,m);if(+f===+d)show=true;else if(d>f&&!done[it.id]){show=true;late=true}when=it.when+" · "+fmtCorto(f)}
+  else{const inWin=it.win.some(([a,b])=>day>=a&&day<=b);if(inWin)show=true;else if(!it.noLate&&day>it.win[it.win.length-1][1]&&!done[it.id]){show=true;late=true}}
+  if(show)out.push({...it,late,when});
+ }
+ return out;
+}
+function ocurre(t,y,m){
+ if(t.repetir==="mensual"){const desde=parse(t.fecha);if(y*12+m<desde.getFullYear()*12+desde.getMonth())return null;return prevBiz(new Date(y,m,Math.min(t.dia,lastDay(y,m))))}
+ const f=prevBiz(parse(t.fecha));return(f.getFullYear()===y&&f.getMonth()===m)?f:null;
+}
+// Reuniones y tareas de un día, para "Tu día en un vistazo" del Inicio (mismas reglas que Mi calendario)
+window.vicDelDia=async function(){
+ const d=new Date();d.setHours(0,0,0,0);
+ const r=await sb.from('vic_datos').select('coleccion,id,data');if(r.error)throw r.error;
+ const C={},N=[],B=[],T=[];
+ for(const x of r.data||[]){const v=x.data||{};if(x.coleccion==='checks')C[x.id]=v.v||{};else if(x.coleccion==='notas')N.push(v);else if(x.coleccion==='bloc')B.push(v);else if(x.coleccion==='tareas')T.push({...v,id:x.id})}
+ const k=key(d),st=C[k]||{},ms=C[mkey(d)]||{},out=[],add=(t,h,hecho,reu,late)=>out.push({t,h:h||'',hecho:!!hecho,reunion:!!reu,atrasada:!!late});
+ B.filter(b=>b.fecha&&b.tipo!=='nota'&&(b.fecha===k||(b.tipo==='hacer'&&b.fecha<k&&!b.hecho))).forEach(b=>add(b.titulo,b.hora,b.hecho,b.tipo==='reunion',b.fecha<k));
+ N.filter(n=>n.pendiente&&n.recordar&&(n.recordar===k||(n.recordar<k&&!n.hecho))).forEach(n=>add(n.pendiente,'',n.hecho,false,n.recordar<k));
+ if(isBiz(d)){
+  RUTINA.concat(semanales(d)).forEach(x=>add(x.t,x.h,st[x.id],isMeet(x.id,x.t)));
+  mensualesCon(C,d).forEach(x=>add(x.t,'',ms[x.id],false,x.late));
+  T.filter(t=>{const o=ocurre(t,d.getFullYear(),d.getMonth());return o&&+o===+d}).forEach(t=>add(t.titulo,t.hora,st['c-'+t.id],/reuni/i.test(t.titulo)));
+ }
+ return out.sort((a,b)=>(a.h||'99')<(b.h||'99')?-1:(a.h||'99')>(b.h||'99')?1:b.atrasada-a.atrasada);
+};
+
 window.verVictoria = async function(c){
  const R=document.createElement('div');R.className='vc';R.innerHTML=HTML;
  c.replaceChildren(R);
@@ -116,21 +148,9 @@ window.verVictoria = async function(c){
 const saveBloc=(id,b)=>{BLOC={...BLOC,[id]:b};renderAll();return guardar('bloc',id,b)};
  const delBloc=id=>{const x={...BLOC};delete x[id];BLOC=x;renderAll();return borrar('bloc',id)};
  // ── qué toca cada día ──
- function occurrence(t,y,m){
-  if(t.repetir==="mensual"){const desde=parse(t.fecha);if(y*12+m<desde.getFullYear()*12+desde.getMonth())return null;return prevBiz(new Date(y,m,Math.min(t.dia,lastDay(y,m))))}
-  const f=prevBiz(parse(t.fecha));return(f.getFullYear()===y&&f.getMonth()===m)?f:null;
- }
+ const occurrence=ocurre;
  const misTareas=d=>TAREAS.filter(t=>{const o=occurrence(t,d.getFullYear(),d.getMonth());return o&&+o===+d}).sort((a,b)=>(a.hora||"99")<(b.hora||"99")?-1:1);
- function mensualesDe(d){
-  const y=d.getFullYear(),m=d.getMonth(),day=d.getDate(),done=CHECKS[mkey(d)]||{};const out=[];
-  for(const it of MENSUAL){
-   let show=false,late=false,when=it.when;
-   if(it.at){const f=it.at(y,m);if(+f===+d)show=true;else if(d>f&&!done[it.id]){show=true;late=true}when=it.when+" · "+fmtCorto(f)}
-   else{const inWin=it.win.some(([a,b])=>day>=a&&day<=b);if(inWin)show=true;else if(!it.noLate&&day>it.win[it.win.length-1][1]&&!done[it.id]){show=true;late=true}}
-   if(show)out.push({...it,late,when});
-  }
-  return out;
- }
+ const mensualesDe=d=>mensualesCon(CHECKS,d);
  function lastNote(id,k){return Object.values(NOTAS).filter(n=>n.id===id&&n.k<k&&!String(n.k).startsWith("M-")&&n.texto).sort((a,b)=>a.k<b.k?1:-1)[0]}
  function notaHtml(n,meet){
   let h='<div class="nota">';
