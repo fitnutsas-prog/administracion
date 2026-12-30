@@ -28,19 +28,24 @@ async function pagos(hoy) {
   const nom = p => { const pr = ((p.detalle || [])[0] || {}).proveedor || '', c = String(p.concepto).replace(/\s*\(?\d+\/\d+\)?$/, '').replace(/^Pago /, ''); return /CR[EÉ]DITO/i.test(c) && pr ? 'Nota de crédito ' + pr.replace(' A&B', '') : c; };
   const h = l.filter(p => p.fecha === hoy), v = l.filter(p => p.fecha < hoy), s = l.filter(p => p.fecha > hoy);
   if (!l.length) return [nada('No hay pagos sin marcar en el flujo de caja.')];
-  // cada pago con sus comprobantes; los vencidos llevan la fecha destacada
-  const docs = p => { const x = (p.detalle || []).map(d => d.doc).filter(Boolean); return x.length ? (x.length === 1 ? 'Comprobante ' : 'Comprobantes ') + x.slice(0, 3).join(', ') + (x.length > 3 ? ` y ${x.length - 3} más` : '') : ''; };
+  // a la vista va un renglón por proveedor; al tocarlo se abre cada vencimiento con sus comprobantes
   const pago = p => {
-    const n = dif(p.fecha, hoy), nc = p.monto < 0, cu = n > 0 ? `${nc ? 'Se descontaba el' : 'Venció el'} ${fc(p.fecha)} · hace ${plural(n, 'día', 'días')}` : n ? 'Vence el ' + fc(p.fecha) : '';
-    return el('div', { class: 'td-f td-p' + (n > 0 ? nc ? ' ok' : ' mal' : '') }, el('span', {}, nom(p)), el('b', {}, M(p.monto)), cu || docs(p) ? el('div', { class: 'td-pie' }, cu ? el('em', { class: 'td-v' + (n > 0 && !nc ? ' mal' : '') }, cu) : null, docs(p) ? el('small', {}, docs(p)) : null) : null);
+    const n = dif(p.fecha, hoy), nc = p.monto < 0, x = (p.detalle || []).filter(d => d.doc);
+    return el('div', { class: 'td-f td-p' + (n > 0 ? nc ? ' ok' : ' mal' : '') }, el('span', {}, nom(p)), el('b', {}, M(p.monto)), el('div', { class: 'td-pie' },
+      el('em', { class: 'td-v' + (n > 0 && !nc ? ' mal' : '') }, n > 0 ? `${nc ? 'Se descontaba' : 'Venció'} el ${fc(p.fecha)}` : n ? 'Vence el ' + fc(p.fecha) : 'Vence hoy'),
+      ...x.map(d => el('small', { class: 'td-doc' }, el('span', {}, d.doc), d.monto != null && x.length > 1 ? el('span', {}, M(d.monto)) : null))));
   };
-  const pr = s[0] && s.filter(p => p.fecha === s[0].fecha);
+  const grupos = (ps, venc) => {
+    const g = {}; ps.forEach(p => { const k = nom(p).replace(/^Nota de crédito /, ''); (g[k] = g[k] || []).push(p); });
+    return Object.entries(g).map(([k, q]) => ({ k, q, m: suma(q, p => p.monto), f: (q.find(p => p.monto > 0) || q[0]).fecha })).sort((x, y) => y.m - x.m)
+      .map(x => { const n = dif(x.f, hoy); return abre(fila(x.k, MM(x.m), venc && x.m > 0 ? 'mal' : '', venc ? `desde el ${fc(x.f)}, hace ${plural(n, 'día', 'días')}` : ''), x.q.map(pago)); });
+  };
+  const pr = s[0] && s.filter(p => p.fecha === s[0].fecha), ya = h.concat(v);
   return [
-    el('p', { class: 'td-g' }, M(suma(l, p => p.monto))), nada(`es lo que figura sin pagar: ${plural(l.length, 'pago', 'pagos')}.`),
-    h.length ? tit('Hoy · ' + MM(suma(h, p => p.monto))) : nada('Hoy no vence ningún pago.'), ...h.map(pago),
-    v.length ? tit(`Vencido sin marcar como pagado · ${MM(suma(v, p => p.monto))}`) : null, ...v.map(pago),
-    v.length ? nada('Si ya lo pagaste, marcalo en verde en el Excel del flujo y se va solo de acá.') : null,
-    pr ? abre(fila(`Lo que viene: ${plural(s.length, 'pago', 'pagos')}`, MM(suma(s, p => p.monto)), '', `el próximo, el ${fc(pr[0].fecha)}: ${MM(suma(pr, p => p.monto))}`), s.map(pago)) : null];
+    ya.length ? el('p', { class: 'td-g' }, M(suma(ya, p => p.monto))) : null, ya.length ? nada('para pagar ya') : null,
+    h.length ? tit('Vence hoy') : nada('Hoy no vence ningún pago.'), ...grupos(h),
+    v.length ? el('p', { class: 'td-st td-ve' }, el('span', {}, 'Venció antes y no se pagó'), el('b', {}, MM(suma(v, p => p.monto)))) : null, ...grupos(v, true),
+    pr ? el('div', { class: 'td-sg' }, abre(fila('Lo que viene', MM(suma(s, p => p.monto)), '', `el próximo, el ${fc(pr[0].fecha)}: ${MM(suma(pr, p => p.monto))}`), s.map(pago))) : null];
 }
 async function reclamos(hoy) {
   await deudaAlDia();
