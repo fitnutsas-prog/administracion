@@ -36,6 +36,7 @@ window.verProyeccion=async function(c,op){
     cfg('PROY_CALIB'),cfg('FLUJO_PENDIENTES'),cfg('PROY_'+mes),cfg('PROY_'+mesA),cfg('PROY_HIST'),
     typeof cierreAnterior==='function'?Promise.race([cierreAnterior().catch(()=>null),new Promise(ok=>setTimeout(ok,9000,null))]):null]);
   if(!R.isConnected)return;
+  nombrarPagos(flujo);
   const inp=inp0||{};
   // cierres de impuestos que llegan con el flujo de caja: completan o corrigen los guardados
   if(hist&&flujo&&flujo.historial){const nm=x=>{const [a,b]=String(x.p).toLowerCase().split(' ');return +b*12+MESES.indexOf(a)};
