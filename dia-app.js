@@ -49,8 +49,8 @@ async function pagos(hoy) {
 }
 async function reclamos(hoy) {
   await deudaAlDia();
-  const [R, G, C, V] = await Promise.all([filasDeuda(), todas('cob_gest', 'id,g'), todas('cob_mati', 'id,m').catch(() => []), sb.from('cob_vend').select('k,n').then(r => r.data || [], () => [])]);
-  const g = {}, m = {}, vn = {}; G.forEach(x => g[x.id] = x.g || {}); C.forEach(x => m[x.id] = x.m || {}); V.forEach(x => vn[x.k] = x.n);
+  const [R, G, C, V, MG] = await Promise.all([filasDeuda(), todas('cob_gest', 'id,g'), todas('cob_mati', 'id,m').catch(() => []), sb.from('cob_vend').select('k,n').then(r => r.data || [], () => []), sb.from('mati_gest').select('k').eq('dec', 'incob').then(r => r.data || [], () => [])]);
+  const g = {}, m = {}, vn = {}; G.forEach(x => g[x.id] = x.g || {}); MG.forEach(x => { const a = g[x.k] = g[x.k] || {}; if (a.incob !== 'no') a.incob = 'si'; }); C.forEach(x => m[x.id] = x.m || {}); V.forEach(x => vn[x.k] = x.n);
   const l = [];
   R.forEach(r => {
     const a = g[r.id] || {}, b = m[r.id] || {}, monto = Math.min(+r.ve > 0 ? +r.ve : +r.s, +r.s);

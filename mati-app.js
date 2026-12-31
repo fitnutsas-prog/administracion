@@ -35,7 +35,7 @@ async function todo(tabla){
 function cargarScript(src){ return new Promise((ok, mal) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => mal(new Error('No pude cargar ' + src)); document.head.appendChild(s); }); }
 async function conCOB(){
   if (!window.XLSX) await cargarScript('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');
-  if (!window.COB) await cargarScript('cob-datos.js?v=125');
+  if (!window.COB) await cargarScript('cob-datos.js?v=126');
   return window.COB;
 }
 const coord = r => { const lat = parseFloat(r && r.lat), lon = parseFloat(r && r.lon); return isFinite(lat) && isFinite(lon) && lat && lon ? { lat, lon } : null; };
@@ -159,6 +159,10 @@ async function getDatos(){
     ponerInc(Object.assign(base(id, r), { cod: r ? r.c : id.replace(/^C[LJ]-/, ''), n: r ? String(r.n).trim() : (g.cliente || id), por: [g.incobMot ? 'Motivo del vendedor: ' + g.incobMot : 'Propuesto incobrable en Cobranzas'], origen: 'cob', dec: esIncob(id) ? 'incob' : '', dts: mg2.dts || GTS[id] || '' })); });
   // los que pasaste a incobrable desde A cobrar
   Object.keys(MG).forEach(k => { const x = lista.find(y => y.k === k); if (MG[k].dec === 'incob' && x) ponerInc(Object.assign({}, x, { cod: k.replace(/^C[LJ]-/, ''), origen: 'acobrar', dec: 'incob', dts: MG[k].dts })); });
+  // ya dados de baja en Chess (no están más en la deuda): se muestran con lo que debían
+  incob.forEach(x => { const g = G[x.k] || {}; if (!x.sin || x.dec !== 'incob') return;
+    if (g.cliente) x.n = String(g.cliente).trim(); if (g.vendedor) x.vend = vNom({ v: g.vendedor });
+    if (g.baja) { x.st = x.sv = Number(g.baja.s) || 0; x.baja = g.baja.f; } });
   const listaF = lista.filter(x => !enIncob[x.k] || !esIncob(x.k));
 
   // datos que completan cada cliente de Mati
@@ -355,10 +359,10 @@ function filaCobrar(x, i){
     </div></div>`;
 }
 function filaInc(x, i, conf){
-  const botones = !esJefa() ? '' : conf ? `<span class="g">✔ Confirmado${x.dts ? ' el ' + fdia(x.dts) : ''}</span><button class="sec mini" data-dec="" data-k="${esc(x.k)}">Volver</button>`
+  const botones = !esJefa() ? '' : conf ? `<span class="g">✔ Confirmado${x.dts ? ' el ' + fdia(x.dts) : ''}</span>${x.baja ? '' : `<button class="sec mini" data-dec="" data-k="${esc(x.k)}">Volver</button>`}`
     : `<button class="mini" data-dec="incob" data-k="${esc(x.k)}">Confirmado incobrable</button><button class="sec mini" data-dec="mati" data-k="${esc(x.k)}">Seguir con Mati</button>`;
   return `<div class="mt-row" data-r="${conf ? 'cerro' : ''}"><div class="rk">${i + 1}</div>
-    <div class="cli"><div class="nm">${esc(x.n)}</div><div class="chips"><span>Cód. ${esc(x.cod)}</span><span>${esc(x.vend || '—')}</span><span>${x.dd} días</span>${x.origen === 'cob' ? '<span class="chip">Propuesto en Cobranzas</span>' : ''}${x.sin ? '<span class="chip ok">Sin deuda</span>' : ''}</div>
+    <div class="cli"><div class="nm">${esc(x.n)}</div><div class="chips"><span>Cód. ${esc(x.cod)}</span><span>${esc(x.vend || '—')}</span><span>${x.dd} días</span>${x.origen === 'cob' ? '<span class="chip">Propuesto en Cobranzas</span>' : ''}${x.baja ? '<span class="chip">Dado de baja en Chess el ' + fdia(x.baja) + '</span>' : x.sin ? '<span class="chip ok">Sin deuda</span>' : ''}</div>
       <div class="ln"><b>Por qué:</b> ${x.por.map(esc).join(' · ')}</div><div class="ln"><b>Vendedor:</b> ${dijoTxt(x) || '<span class="fuente">no dejó comentarios</span>'}</div>
       ${x.comViejo ? `<div class="ln"><b>Mati antes${x.comTs ? ' (' + fdia(x.comTs) + ')' : ''}:</b> ${esc(x.comViejo)}</div>` : ''}</div>
     <div class="num ${x.sv > 0 ? 'v' : ''}"><span class="lbl">Vencido</span>${pesos(x.sv)}</div><div class="num"><span class="lbl">Total</span>${pesos(x.st)}</div>
