@@ -47,6 +47,8 @@ async function getData(){
   let cancPrev = {}; try { cancPrev = JSON.parse(c.CANC_PREVIO || '{}'); } catch(e){}
   let cancPrevGest = []; try { cancPrevGest = JSON.parse(c.CANC_PREVIO_GEST || '[]'); } catch(e){}
   const G = {}; gest.forEach(x => G[x.id] = Object.assign({ estado:'', fecha:'', nota:'', incob:'', sComp:null, vComp:null, fComp:'', incumple:0 }, x.g, { _ts: x.ts || '' }));
+  // los confirmados en la Reunión con Matías también son incobrables acá (salvo que los hayan devuelto al vendedor)
+  try { (await todo('mati_gest')).forEach(x => { if (x.dec !== 'incob') return; const g = G[x.k] = G[x.k] || { estado:'', fecha:'', nota:'', incob:'', sComp:null, vComp:null, fComp:'', incumple:0, _ts:'' }; if (g.incob !== 'no') g.incob = 'si'; }); } catch(e){ console.warn('mati_gest', e); }
   let reparto = {}; try { reparto = JSON.parse(c.REPARTO || '{}'); } catch(e){}
   const M = {}; mati.forEach(x => M[x.id] = { res: x.m.res || '', monto: x.m.monto || '', fecha: x.m.fecha || '', nota: x.m.nota || '' });
   return {
@@ -213,7 +215,12 @@ async function importarDeuda(file){
   if (hayAntes && !reimporta) {
     const esta = {}; res.rows.forEach(r => esta[r.id] = true);
     const G = {}; (await todo('cob_gest')).forEach(x => G[x.id] = x.g);
-    const canc = anteriores.filter(r => !esta[r.id]).map(r => ({ fecha: fIso, x: { id: r.id, n: r.n, v: r.v, s: Number(r.s) || 0, ve: Number(r.ve) || 0, estado: (G[r.id] || {}).estado || '' } }));
+    // los confirmados como incobrables que ya no aparecen se dieron de baja en Chess: no cuentan como cobrados
+    const dec = {}; try { (await todo('mati_gest')).forEach(x => dec[x.k] = x.dec); } catch(e){ console.warn('mati_gest', e); }
+    const esBaja = r => { const i = (G[r.id] || {}).incob; return i === 'si' || (i !== 'no' && dec[r.id] === 'incob'); };
+    for (const r of anteriores.filter(r => !esta[r.id] && esBaja(r)))
+      chk(await sb.from('cob_gest').upsert({ id: r.id, ts: nowIso(), por: QUIEN, g: Object.assign({ cliente: r.n, vendedor: r.v, estado: '', fecha: '', nota: '' }, G[r.id] || {}, { incob: 'si', baja: { f: fIso, s: Number(r.s) || 0 } }) }));
+    const canc = anteriores.filter(r => !esta[r.id] && !esBaja(r)).map(r => ({ fecha: fIso, x: { id: r.id, n: r.n, v: r.v, s: Number(r.s) || 0, ve: Number(r.ve) || 0, estado: (G[r.id] || {}).estado || '' } }));
     if (canc.length) await enLotes('cob_canc', canc);
   }
   // reemplaza la deuda
@@ -456,7 +463,7 @@ window.cobArrancar = async function(){
     if (p.rol === 'jefa') { try { await autoImportar(); } catch (e) { console.warn('auto', e); } }
     if (/solo=importar/.test(location.search)) { try { parent.postMessage({ cobListo: true }, location.origin); } catch (_) {} return; }
     window.BOOT = await getData();
-    const sc = document.createElement('script'); sc.src = 'cob-app.js?v=125'; document.body.appendChild(sc);
+    const sc = document.createElement('script'); sc.src = 'cob-app.js?v=126'; document.body.appendChild(sc);
   } catch (e) { s.textContent = 'Error: ' + (e.message || e); s.classList.add('err'); }
 };
 })();
