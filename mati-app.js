@@ -10,6 +10,7 @@ const RESL = Object.fromEntries(RES);
 const RESC = { compromiso: '#2563eb', cobro: '#16803c', parcial: '#4d9b5f', boleta: '#a35f00', noestaba: '#7a7f8c', nopaga: '#b42318', cerro: '#5b3a8c', '': '#c5ccda' };
 const ZONAS_SC = ['Villa Allende', 'Unquillo / Mendiolaza', 'Río Ceballos', 'Salsipuedes'];
 const MESN = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+const DIAS_URG = 300; // deuda de más de estos días: cobrar con urgencia o dar de baja
 let D = null, RAIZ = null, tab = 'cobrar', q = '', orden = 'v', filtro = 'pend', cargando = false, YO = '';
 try { const t = localStorage.getItem('mati_tab2'); if (t) tab = t; } catch (_) {}
 
@@ -35,7 +36,7 @@ async function todo(tabla){
 function cargarScript(src){ return new Promise((ok, mal) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => mal(new Error('No pude cargar ' + src)); document.head.appendChild(s); }); }
 async function conCOB(){
   if (!window.XLSX) await cargarScript('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');
-  if (!window.COB) await cargarScript('cob-datos.js?v=126');
+  if (!window.COB) await cargarScript('cob-datos.js?v=127');
   return window.COB;
 }
 const coord = r => { const lat = parseFloat(r && r.lat), lon = parseFloat(r && r.lon); return isFinite(lat) && isFinite(lon) && lat && lon ? { lat, lon } : null; };
@@ -159,6 +160,9 @@ async function getDatos(){
     ponerInc(Object.assign(base(id, r), { cod: r ? r.c : id.replace(/^C[LJ]-/, ''), n: r ? String(r.n).trim() : (g.cliente || id), por: [g.incobMot ? 'Motivo del vendedor: ' + g.incobMot : 'Propuesto incobrable en Cobranzas'], origen: 'cob', dec: esIncob(id) ? 'incob' : '', dts: mg2.dts || GTS[id] || '' })); });
   // los que pasaste a incobrable desde A cobrar
   Object.keys(MG).forEach(k => { const x = lista.find(y => y.k === k); if (MG[k].dec === 'incob' && x) ponerInc(Object.assign({}, x, { cod: k.replace(/^C[LJ]-/, ''), origen: 'acobrar', dec: 'incob', dts: MG[k].dts })); });
+  // deuda muy vieja que se decidió cobrar con urgencia: también va a "A cobrar" y a la ruta de Mati
+  Object.values(cu).forEach(r => { const k = r.id; if (!(Number(r.d) > DIAS_URG) || !MG[k] || MG[k].dec !== 'mati' || esIncob(k) || vistos[k]) return;
+    sumar(Object.assign(base(k, r), { tipo: 'Cobro urgente', por: ['Debe hace más de ' + DIAS_URG + ' días: cobrar con urgencia'], desde: String(MG[k].dts || '').slice(0, 10) })); });
   // ya dados de baja en Chess (no están más en la deuda): se muestran con lo que debían
   incob.forEach(x => { const g = G[x.k] || {}; if (!x.sin || x.dec !== 'incob') return;
     if (g.cliente) x.n = String(g.cliente).trim(); if (g.vendedor) x.vend = vNom({ v: g.vendedor });
@@ -175,6 +179,12 @@ async function getDatos(){
     x.seguir = MG[x.k] && MG[x.k].dec === 'mati' ? MG[x.k].dts : '';
     x.ev = evalComp(x);
   });
+  // ---- Más de 300 días: todos los que deben hace mucho y no están confirmados como incobrables ----
+  const viejas = Object.values(cu).filter(r => Number(r.d) > DIAS_URG && !esIncob(r.id)).map(r => {
+    const ya = listaF.find(x => x.k === r.id); if (ya) return ya;
+    const x = Object.assign(base(r.id, r), { por: [], fuera: true, m: Object.assign({}, M[r.id] || {}), dijo: (dijo[r.id] || []).slice(0, 4) });
+    const c = comDe(r.id); x.comViejo = c.com; x.comTs = c.cts; x.seguir = MG[r.id] && MG[r.id].dec === 'mati' ? MG[r.id].dts : ''; x.ev = evalComp(x); return x;
+  }).sort((a, b) => b.st - a.st);
   incob.forEach(x => { x.dijo = (dijo[x.k] || []).slice(0, 4); const c = comDe(x.k, x.cod && 'CL-' + x.cod); x.comViejo = c.com; x.comTs = c.cts; });
 
   // ---- Ruta Sierras Chicas (los de Mati y los que tienen vencido) ----
@@ -197,7 +207,7 @@ async function getDatos(){
     hist = hist.filter(h => h.f !== fechaCorte).concat([tot]).slice(-400);
     try { chk(await sb.from('cob_config').upsert({ clave: 'MATI_HIST', valor: JSON.stringify(hist) })); } catch (e) { console.warn('hist', e); }
   }
-  return { fecha: fechaCorte, lista: listaF, incob, sierras, notas, cancM, hist, cu };
+  return { fecha: fechaCorte, lista: listaF, viejas, incob, sierras, notas, cancM, hist, cu };
 }
 
 /* ---------------- guardar ---------------- */
@@ -295,7 +305,7 @@ const CSS = `
 #mt .mt-row[data-r="nopaga"] select{background:#fdecea;color:var(--rojo);border-color:var(--rojo)}
 #mt .mt-row[data-r="cerro"],#mt .mt-row[data-r="cancelo"]{opacity:.7}
 @media (max-width:900px){#mt .mt-row{grid-template-columns:24px minmax(0,1fr) auto}#mt .mt-row.head{display:none}#mt .mt-row .cli,#mt .mt-row .gest{grid-column:2/4}#mt .mt-row .num{grid-column:2/4;text-align:left;font-size:13px}#mt .num .lbl{display:inline;color:var(--suave);font-weight:400;margin-right:6px}}
-#mt .mt-toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--texto);color:#fff;padding:8px 14px;border-radius:8px;font-size:14px;z-index:50}
+.mt-toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--texto);color:#fff;padding:8px 14px;border-radius:8px;font-size:14px;z-index:50}
 @media (max-width:600px){#mt .mt-form{grid-template-columns:1fr}#mt .bar{grid-template-columns:110px 1fr 70px}}
 `;
 const montoR = x => x.sv > 0 ? x.sv : x.st;
@@ -336,13 +346,13 @@ function dijoHTML(x){
 }
 const ROWH = (c3, c5) => `<div class="mt-row head"><div>#</div><div>Cliente</div><div class="num">Vencido</div><div class="num">Total</div><div>${c5}</div></div>`;
 function dijoTxt(x){ return x.dijo && x.dijo.length ? x.dijo.map(d => (d.f ? fdia(d.f) + ': ' : '') + esc(d.t)).join(' · ') : ''; }
-function filaCobrar(x, i){
+function filaCobrar(x, i, urg){
   const m = x.m, ev = x.ev, ultimo = (m.hist || []).slice(-1)[0];
   return `<div class="mt-row" data-card="${esc(x.k)}" data-r="${esc(x.sin ? 'cancelo' : m.res || '')}">
     <div class="rk">${i + 1}</div>
     <div class="cli"><div class="nm">${esc(x.n)}</div>
-      <div class="chips"><span class="chip">${esc(x.tipo || 'Mati')}</span><span>${esc(x.vend || '—')}</span>${x.sin ? '' : '<span>' + x.dd + ' días · ' + (x.nc || 0) + ' comp.</span>'}${x.desde ? '<span>pasó el ' + fdia(x.desde) + '</span>' : ''}${ev ? `<span class="chip ${ev.c}">${ev.t}</span>` : ''}${x.seguir ? '<span class="chip azul">Sigue con Mati</span>' : ''}${x.sin ? '<span class="chip ok">Canceló: sin deuda</span>' : ''}</div>
-      <div class="ln"><b>Por qué a Mati:</b> ${x.por.map(esc).join(' · ')}</div>
+      <div class="chips"><span class="chip">${esc(urg === true ? (x.fuera ? 'Lo tiene el vendedor' : 'Lo tiene Mati') : x.tipo || 'Mati')}</span><span>${esc(x.vend || '—')}</span>${x.sin ? '' : '<span>' + x.dd + ' días · ' + (x.nc || 0) + ' comp.</span>'}${x.desde ? '<span>pasó el ' + fdia(x.desde) + '</span>' : ''}${ev ? `<span class="chip ${ev.c}">${ev.t}</span>` : ''}${x.seguir ? `<span class="chip azul">${urg === true ? 'Cobrar, decidido el ' + fdia(x.seguir) : 'Sigue con Mati'}</span>` : ''}${x.sin ? '<span class="chip ok">Canceló: sin deuda</span>' : ''}</div>
+      ${x.por.length ? `<div class="ln"><b>Por qué a Mati:</b> ${x.por.map(esc).join(' · ')}</div>` : ''}
       <div class="ln"><b>Vendedor:</b> ${dijoTxt(x) || '<span class="fuente">no dejó comentarios</span>'}</div>
       ${x.comViejo ? `<div class="ln"><b>Mati antes${x.comTs ? ' (' + fdia(x.comTs) + ')' : ''}:</b> ${esc(x.comViejo)}</div>` : ''}
       <div class="ln fuente">${x.dir || x.p ? `📍 <a href="${mapa(x)}" target="_blank" rel="noopener">${esc(x.dir || 'mapa')}</a>` : 'sin dirección'}</div></div>
@@ -355,7 +365,7 @@ function filaCobrar(x, i){
       ${m.res === 'boleta' ? `<input class="full" type="text" data-f="boleta" value="${esc(m.boleta || '')}" placeholder="Qué boletas hay que buscar">` : ''}
       <input class="full" type="text" data-f="nota" value="${esc(m.nota || '')}" placeholder="Comentario (si querés)">
       <div class="full mt-gr"><span class="mt-ok">${ultimo ? 'Guardado ' + fhora(ultimo.ts) + (ultimo.por ? ' · ' + esc(ultimo.por) : '') : ''}</span></div>
-      ${esJefa() ? `<div class="full mt-gr"><button class="mini" data-dec="incob" data-k="${esc(x.k)}">Confirmado incobrable</button><button class="sec mini" data-dec="mati" data-k="${esc(x.k)}">Seguir</button>${x.tipo === 'De incobrables' ? `<button class="sec mini" data-dec="" data-k="${esc(x.k)}">Volver a sugeridos</button>` : ''}</div>` : ''}
+      ${urg === true ? (esJefa() ? `<div class="full mt-gr">${x.seguir ? `<button class="sec mini" data-dec="" data-k="${esc(x.k)}">Volver a decidir</button>` : `<button class="mini" data-dec="mati" data-u="1" data-k="${esc(x.k)}">Cobrar urgente</button>`}<button class="sec mini" data-dec="incob" data-u="1" data-k="${esc(x.k)}">Dar de baja</button></div>` : '') : esJefa() ? `<div class="full mt-gr"><button class="mini" data-dec="incob" data-k="${esc(x.k)}">Confirmado incobrable</button><button class="sec mini" data-dec="mati" data-k="${esc(x.k)}">Seguir</button>${x.tipo === 'De incobrables' ? `<button class="sec mini" data-dec="" data-k="${esc(x.k)}">Volver a sugeridos</button>` : ''}</div>` : ''}
     </div></div>`;
 }
 function filaInc(x, i, conf){
@@ -456,11 +466,24 @@ function rutaHTML(){
     <div class="mt-gr" style="margin:8px 0"><a href="https://wa.me/?text=${encodeURIComponent(txt)}" target="_blank" rel="noopener"><button class="mini" type="button">Abrir en WhatsApp</button></a><button class="sec mini" data-copiar="sierras">Copiar mensaje</button></div><pre class="msg">${esc(txt)}</pre></details>`;
   return h;
 }
+function textoViejas(){
+  const g = (t, l) => l.length ? '\n\n' + t + '\n' + l.map((x, i) => (i + 1) + '. ' + x.n + ' · debe ' + pesosW(x.st) + ' hace ' + x.dd + ' días · vend. ' + (x.vend || '—') + (x.dir ? '\n   ' + x.dir : '')).join('\n') : '';
+  return 'DEUDAS DE MÁS DE ' + DIAS_URG + ' DÍAS\n' + D.viejas.length + ' clientes · ' + pesosW(D.viejas.reduce((a, x) => a + x.st, 0)) + g('Cobrar con urgencia', D.viejas.filter(x => x.seguir)) + g('Falta decidir: cobrar o dar de baja', D.viejas.filter(x => !x.seguir));
+}
+function viejasHTML(){
+  const V = D.viejas, falta = V.filter(x => !x.seguir), cob = V.filter(x => x.seguir), S = l => l.reduce((a, x) => a + x.st, 0);
+  const tabla = l => '<div class="mt-tab">' + ROWH(0, 'Decisión') + l.map((x, i) => filaCobrar(x, i, true)).join('') + '</div>';
+  return `<p class="fuente" style="margin-top:0">Todos los clientes que deben hace más de ${DIAS_URG} días. Se arma sola con cada Excel de deuda. "Cobrar urgente" lo pasa a Mati; "Dar de baja" lo pasa a Incobrables.</p>
+    <div class="mt-tot"><div>Clientes<b>${V.length}</b></div><div>Deben en total<b class="v">${pesos(S(V))}</b></div><div>Falta decidir<b>${falta.length}</b></div><div>Para cobrar urgente<b>${cob.length}</b></div></div>
+    ${V.length ? `<div class="mt-gr" style="margin-bottom:10px"><button class="sec mini" data-copiar="viejas">Copiar lista</button><a href="https://wa.me/?text=${encodeURIComponent(textoViejas())}" target="_blank" rel="noopener"><button class="sec mini" type="button">Mandar por WhatsApp</button></a></div>` : ''}
+    <h2>Falta decidir<span class="n">${falta.length} · ${pesosM(S(falta))}</span></h2>${falta.length ? tabla(falta) : '<div class="tarjeta fuente">No queda ninguno por decidir.</div>'}
+    ${cob.length ? `<h2>Cobrar con urgencia<span class="n">${cob.length} · ${pesosM(S(cob))}</span></h2>${tabla(cob)}` : ''}`;
+}
 function render(){
   if (!RAIZ || !D) return;
   const sug = D.incob.filter(x => x.dec !== 'incob'), conf = D.incob.filter(x => x.dec === 'incob');
   const nComp = D.lista.filter(x => x.ev && (x.m.fecha <= hoy() || x.ev.k === 'pago')).length;
-  const tabs = [['cobrar', 'A cobrar', D.lista.filter(pendiente).length], ['comp', 'Compromisos', nComp], ['bol', 'Boletas', boletas().filter(x => !x.m.bolOk).length], ['ruta', 'Ruta', rutaZonas().length + ' días'], ['sug', 'Sugeridos', sug.length], ['inc', 'Incobrables', conf.length], ['an', 'Análisis', ''], ['temas', 'Temas', D.notas.filter(n => n.estado !== 'cerrado').length]];
+  const tabs = [['cobrar', 'A cobrar', D.lista.filter(pendiente).length], ['viejas', '+' + DIAS_URG + ' días', D.viejas.length], ['comp', 'Compromisos', nComp], ['bol', 'Boletas', boletas().filter(x => !x.m.bolOk).length], ['ruta', 'Ruta', rutaZonas().length + ' días'], ['sug', 'Sugeridos', sug.length], ['inc', 'Incobrables', conf.length], ['an', 'Análisis', ''], ['temas', 'Temas', D.notas.filter(n => n.estado !== 'cerrado').length]];
   const dias = D.fecha ? diasEntre(D.fecha, hoy()) : 0;
   let h = `<div class="mt-top"><span class="fuente">Deuda al <b>${D.fecha ? D.fecha.split('-').reverse().join('/') : '—'}</b>${dias >= 3 ? ' · <b style="color:var(--rojo)">desactualizado</b>' : ''}</span><button class="sec mini" data-reload="1">Actualizar</button></div>
     <div class="mt-tabs">${tabs.map(([k, n, c]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}">${n}${c !== '' ? '<small>' + c + '</small>' : ''}</button>`).join('')}</div>`;
@@ -473,8 +496,9 @@ function render(){
       <div class="mt-bar"><input id="mtQ" type="search" placeholder="Buscar cliente o vendedor" value="${esc(q)}">
       <span class="mt-seg">${[['pend', 'Pendientes'], ['sin', 'Sin gestión'], ['res', 'Resueltos'], ['todos', 'Todos']].map(([k, t]) => `<button data-filtro="${k}" class="${filtro === k ? 'on' : ''}">${t}</button>`).join('')}</span>
       <select id="mtO"><option value="v" ${orden === 'v' ? 'selected' : ''}>Mayor vencido</option><option value="a" ${orden === 'a' ? 'selected' : ''}>Más antigua</option><option value="f" ${orden === 'f' ? 'selected' : ''}>Fecha de pago</option><option value="n" ${orden === 'n' ? 'selected' : ''}>Nombre</option></select></div>
-      ${l.length ? '<div class="mt-tab">' + ROWH(0, 'Gestión de Mati') + l.map(filaCobrar).join('') + '</div>' : '<div class="tarjeta fuente">No hay clientes para mostrar.</div>'}`;
+      ${l.length ? '<div class="mt-tab">' + ROWH(0, 'Gestión de Mati') + l.map((x, i) => filaCobrar(x, i)).join('') + '</div>' : '<div class="tarjeta fuente">No hay clientes para mostrar.</div>'}`;
   } else if (tab === 'comp') h += compromisosHTML();
+  else if (tab === 'viejas') h += viejasHTML();
   else if (tab === 'bol') h += boletasHTML();
   else if (tab === 'ruta') h += rutaHTML();
   else if (tab === 'an') h += analisisHTML();
@@ -492,21 +516,21 @@ function render(){
   RAIZ.innerHTML = h;
 }
 function toast(m){ let t = document.getElementById('mtToast'); if (!t) { t = document.createElement('div'); t.id = 'mtToast'; t.className = 'mt-toast'; document.body.appendChild(t); } t.textContent = m; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, 2200); }
-const deCard = n => { const c = n.closest('[data-card]'); return c ? D.lista.find(x => x.k === c.dataset.card) : null; };
+const deCard = n => { const c = n.closest('[data-card]'); return c ? D.lista.find(x => x.k === c.dataset.card) || D.viejas.find(x => x.k === c.dataset.card) : null; };
 async function copiar(t){ try { await navigator.clipboard.writeText(t); toast('Copiado'); } catch (_) { toast('No pude copiar'); } }
 async function clic(e){
   const b = e.target.closest('[data-tab],[data-reload],[data-dec],[data-copiar],[data-tema],[data-filtro]'); if (!b) return;
   if (b.dataset.reload) return cargar();
   if (b.dataset.tab) { tab = b.dataset.tab; try { localStorage.setItem('mati_tab2', tab); } catch (_) {} return render(); }
   if (b.dataset.filtro) { filtro = b.dataset.filtro; return render(); }
-  if (b.dataset.copiar) { const c = b.dataset.copiar; return copiar(c === 'bol' ? textoBoletas() : c === 'sierras' ? textoSierras() : textoRuta(rutaZonas()[+b.dataset.i], +b.dataset.i)); }
+  if (b.dataset.copiar) { const c = b.dataset.copiar; return copiar(c === 'viejas' ? textoViejas() : c === 'bol' ? textoBoletas() : c === 'sierras' ? textoSierras() : textoRuta(rutaZonas()[+b.dataset.i], +b.dataset.i)); }
   if (b.dataset.dec !== undefined && b.dataset.k) {
     if (!esJefa()) return;
-    const k = b.dataset.k, x = D.incob.find(y => y.k === k) || D.lista.find(y => y.k === k); if (!x) return;
+    const k = b.dataset.k, x = D.incob.find(y => y.k === k) || D.lista.find(y => y.k === k) || D.viejas.find(y => y.k === k); if (!x) return;
     const e2 = b.dataset.dec;
-    if (e2 === 'incob' && !confirm('¿Confirmás ' + x.n + ' como incobrable?')) return;
+    if (e2 === 'incob' && !confirm(b.dataset.u ? '¿Damos de baja a ' + x.n + '? Queda como incobrable confirmado.' : '¿Confirmás ' + x.n + ' como incobrable?')) return;
     b.disabled = true;
-    try { await decidir(Object.assign({ origen: 'acobrar' }, x), e2); toast(e2 === 'incob' ? 'Confirmado como incobrable' : e2 === 'mati' ? 'Sigue con Mati' : 'Listo'); await cargar(true); }
+    try { await decidir(Object.assign({ origen: 'acobrar' }, x), e2); toast(b.dataset.u ? (e2 === 'incob' ? 'Pasó a Incobrables. Falta darlo de baja en Chess.' : 'Quedó para cobrar con urgencia') : e2 === 'incob' ? 'Confirmado como incobrable' : e2 === 'mati' ? 'Sigue con Mati' : 'Listo'); await cargar(true); }
     catch (err) { b.disabled = false; toast('No se pudo guardar: ' + err.message); }
     return;
   }
