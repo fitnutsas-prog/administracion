@@ -88,7 +88,7 @@ async function iniciar() {
 
 // ───────── menú ─────────
 // Cada herramienta de Apps Script se muestra tal cual (con sus colores y sus botones), dentro de la app.
-const MODULOS = { calendario: verCalendario, mensajes: verMensajesApp, mati: verMatiApp, pedidos: verPedidosApp, cobranzas: verCobranzasApp, precios: verPreciosApp, margen: (c) => verMargen(c), victoria: (c) => verVictoria(c), proyeccion: (c) => verProyeccion(c), cierre: (c) => esJefa() ? verCierre(c) : verInicio(c) };
+const MODULOS = { calendario: verCalendario, mensajes: verMensajesApp, mati: verMatiApp, pedidos: verPedidosApp, cobranzas: verCobranzasApp, precios: verPreciosApp, margen: (c) => verMargen(c), victoria: (c) => verVictoria(c), proyeccion: (c) => verProyeccion(c), cierre: (c) => esJefa() ? verCierre(c) : verInicio(c), verano: (c) => esJefa() ? verVerano(c) : verInicio(c) };
 function armarMenu() { /* sin barra de arriba: se navega desde el Inicio */ }
 function pintarMenu(id) {
   const nav = $('menu');
@@ -100,7 +100,7 @@ function mostrar(id) {
   vista = id;
   pintarMenu(id);
   const h = herramientas.find(x => x.id === id);
-  $('titulo').textContent = h ? h.nombre : ({ clave: 'Cambiar contraseña', usuarios: 'Usuarios y autorizaciones', margen: 'Margen bruto en detalle', victoria: 'Mi calendario', proyeccion: 'Proyección de ventas', cierre: 'Cierre de mes' }[id] || 'Inicio');
+  $('titulo').textContent = h ? h.nombre : ({ clave: 'Cambiar contraseña', usuarios: 'Usuarios y autorizaciones', margen: 'Margen bruto en detalle', victoria: 'Mi calendario', proyeccion: 'Proyección de ventas', cierre: 'Cierre de mes', verano: 'Plan Verano 2026/27' }[id] || 'Inicio');
   const c = $('contenido'); c.replaceChildren();
   document.getElementById('app')?.classList.remove('ancho');
   if (id === 'inicio') return verInicio(c);
@@ -123,7 +123,8 @@ const INICIO = [
     { id: 'mati', icono: '🤝', nombre: 'Reunión con Matías', desc: 'Clientes de Mati: comentarios y decisiones para la reunión.' }] },
   { titulo: 'Controles', sub: 'Pedidos, precios y stock', color: '#2563eb', items: [
     { id: 'pedidos', icono: '📦', nombre: 'Control de pedidos', desc: 'Pedidos trabados por ARCA o cuenta corriente, y clientes DEMO.' },
-    { id: 'precios', icono: '🏷️', nombre: 'Control de precios y stock', desc: 'Artículos sin precio de compra, repetidos y diferencias.' }] },
+    { id: 'precios', icono: '🏷️', nombre: 'Control de precios y stock', desc: 'Artículos sin precio de compra, repetidos y diferencias.' },
+    { id: 'verano', jefa: true, icono: '☀️', nombre: 'Plan Verano', desc: 'Bultos sin cargo por cliente: OK, deuda, asignado, entregado y tope.' }] },
   { titulo: 'Día a día', sub: 'Lo que hay que hacer hoy', color: '#a35f00', items: [
     { id: 'calendario', icono: '📅', nombre: 'Calendario de Juan', desc: 'Rutina diaria, tareas de cada día y cierre de mes.' }] }
 ];
@@ -153,7 +154,7 @@ const CARPETA_VENTAS = '1e5zb2Brmo4jV3-EDNshITUjcaopCB07-';
 function deudaAlDia() {
   if (window._deudaAlDia || !esJefa()) return window._deudaAlDia || Promise.resolve();
   const importar = () => new Promise(ok => {
-    const fr = el('iframe', { src: 'cobranzas.html?v=128&solo=importar', style: 'display:none' });
+    const fr = el('iframe', { src: 'cobranzas.html?v=129&solo=importar', style: 'display:none' });
     const fin = () => { window.removeEventListener('message', on); fr.remove(); ok(); };
     const on = async e => {
       if (e.origin !== location.origin) return;
@@ -614,7 +615,7 @@ async function indicadoresInicio(box) {
   const M = n => '$ ' + (Math.abs(n) / 1e6).toLocaleString('es-AR', { maximumFractionDigits: 1 }) + ' M';
   const g1 = el('div', { class: 'ini-kpis' }), g2 = el('div', { class: 'ini-kpis' }), g3 = el('div', { class: 'ini-kpis' }), cm = el('div', { class: 'cm' }, el('small', {}, 'Cargando…'));
   const tit = (t, sub) => el('div', { class: 'ini-gt ini-gt-sm' }, el('h3', {}, t), el('span', {}, sub));
-  box.append(tit('Cobranzas', 'deuda de clientes'), g1, tit('Ventas y márgenes', 'del mes, según la API de Chess'), g2, ...(esJefa() ? [tit('Este mes contra el anterior', 'kilos y días de facturación'), cm] : []), tit('Controles', 'pedidos trabados'), g3);
+  box.append(tit('Cobranzas', 'deuda de clientes'), g1, tit('Ventas y márgenes', 'del mes, según la API de Chess'), g2, ...(esJefa() ? [tit('Este mes contra el anterior', 'kilos y días de facturación'), cm] : []), tit('Controles', esJefa() ? 'pedidos trabados y Plan Verano' : 'pedidos trabados'), g3);
   if (esJefa()) compararMes(cm, M); // el pasante ve los indicadores y las carpetas, no esta comparación
   const ph = dest => { const e = el('div', { class: 'ini-kpi vacio' }, el('small', {}, 'Cargando…')); dest.append(e); return e; };
   const puesto = (e, nuevo) => e.replaceWith(nuevo);
@@ -654,6 +655,7 @@ async function indicadoresInicio(box) {
   const dias = el('div', { class: 'ini-kpi vacio' }, el('small', {}, 'Cargando…')); g1.append(dias); diasEnLaCalle(dias, tarj, M);
   const cl = el('div', { class: 'ini-kpi vacio' }, el('small', {}, 'Cargando…')); costoLogistico(cl, tarj, M);
   const nv = [0, 1, 2].map(() => { const e = el('div', { class: 'ini-kpi vacio' }, el('small', {}, 'Cargando…')); g2.append(e); return e; }); g2.append(cl); indicadoresVentas(nv, tarj, M);
+  if (esJefa()) veranoKpi(ph(g3), tarj); // Plan Verano: bultos sin cargo que quedan
   (async () => {
     try {
       const u = await sb.from('ped_control').select('fecha,d,r').order('fecha', { ascending: false }).limit(1);
@@ -832,7 +834,7 @@ function verInicio(c) {
           el('span', { class: 'ini-ic' }, '🏁'), el('span', { class: 'ini-tx' }, el('b', {}, 'Cierre de mes'), el('small', {}, 'Cómo cerró cada mes contra lo proyectado y contra el anterior.')), el('span', { class: 'ini-go' }, '→')))));
   }
   INICIO.forEach(g => {
-    const items = g.items.filter(x => dispo(x.id));
+    const items = g.items.filter(x => x.jefa ? esJefa() : dispo(x.id));
     items.forEach(x => usados.add(x.id));
     if (!items.length) return;
     c.append(el('section', { class: 'ini-grupo', style: '--gc:' + g.color },

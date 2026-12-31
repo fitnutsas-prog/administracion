@@ -27,3 +27,10 @@ Se cargan solas (la primera vez que la jefa lo abre) las tareas que traía el sc
 - El tercer indicador está por definirse.
 - **Costo logístico** = (Nico Aliaga prorrateado por días hábiles + Nati y Leo + Extras + Marcos) ÷ las mismas ventas de Días en la calle. Se calcula igual que la hoja Totales del Excel "presupuesto transporte"; la jefa lo carga tocando la tarjeta y elige ese Excel (se guarda en `cob_config` clave `COSTO_LOG`).
 - Costo logístico, lectura automática: la jefa conecta su cuenta de Google una vez (tarjeta del Inicio). El ID de cliente de Google (público, no es un secreto) se guarda en `cob_config` clave `GOOGLE_CLIENT_ID`; la app lee el Excel "presupuesto transporte" de la carpeta de Drive con permiso de solo lectura y guarda el resultado en `COSTO_LOG`.
+
+## Plan Verano
+`verano-app.js` (solo la jefa): controla los bultos sin cargo (Dolca doypack 160 g bonificado al 100%) contra el tope, 180 salvo que se cambie en la pantalla (`cob_config` clave `PLAN_VERANO_TOPE`).
+- Tablas y función: `sql/plan-verano.sql`. La lista de clientes se carga aparte en Supabase; no va en el repo.
+- Lo entregado se lee solo de Chess (`plan_verano_chess_actualizar`, 4 veces por día y al abrir la pantalla). Si un cliente fuera de la lista recibe el 100%, avisa y cuenta para el tope hasta que se marque "No es del plan".
+- Cuenta del 1/1 al 31/3/2027. El día a día se ve en el módulo, en la solapa Plan Verano de Reunión con Matías y como indicador en el Inicio (hoy contra el día hábil anterior).
+- Sin el OK de Administración no se asignan bultos. Con deuda vencida (`cob_deuda`) el OK pide confirmación, y si la deuda aparece después del OK hay que volver a aprobar.
