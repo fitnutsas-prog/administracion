@@ -43,7 +43,7 @@ do $$ declare t text; begin
   end loop;
 end $$;
 
--- Busca en Chess los Dolca doypack 160 g que salieron sin cargo, del 1/1 al 31/3/2027 (los tres meses del plan).
+-- Busca en Chess los Dolca original doypack 160 g que salieron sin cargo, del 1/1 al 31/3/2027 (los tres meses del plan).
 create or replace function public.plan_verano_chess_actualizar() returns jsonb
 language plpgsql security definer set search_path = public, extensions set statement_timeout = '150s' as $$
 declare
@@ -82,8 +82,8 @@ begin
              else abs(coalesce((x ->> 'cantidadesSinCargo')::numeric, 0)) end as cant
       from jsonb_array_elements(arr) x
       where coalesce(x ->> 'anulado', 'NO') <> 'SI'
-        -- en Chess figuran como "DOLCA DP 12x160G" y "DOLCA SUAVE DP 12X160G"
-        and x ->> 'dsArticulo' ~* 'dolca' and x ->> 'dsArticulo' ~* '(\mdp\M|doy)' and x ->> 'dsArticulo' ~* '160 ?g'
+        -- solo el Dolca original: artículo 850, "DOLCA DP 12X160G CTM" (el Suave, 851, no entra en el plan)
+        and x ->> 'idArticulo' = '850'
     ) l where cant > 0 group by 1, 2, 3;
     delete from plan_verano_chess c where c.fecha = d
       and not exists (select 1 from pv_tmp t where t.empresa = c.empresa and t.doc = c.doc and t.id_articulo = c.id_articulo);

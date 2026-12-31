@@ -2,6 +2,7 @@
 // Lo entregado sale solo de Chess (plan_verano_chess, sql/plan-verano.sql); a mano se carga únicamente lo que no se facturó.
 // La lista de clientes vive en la tabla plan_verano de Supabase, nunca en el repo (es público).
 (function(){
+const ARTICULO = 850; // Dolca original doypack 160 g (12 unidades). El Suave (851) no entra en el plan
 const TOPE_DEF = 180, CLAVE_TOPE = 'PLAN_VERANO_TOPE', INICIO_PLAN = '2027-01-01', FIN_PLAN = '2027-03-31';
 const nf = n => (+n || 0).toLocaleString('es-AR', { maximumFractionDigits: 2 });
 const M = n => '$\u00a0' + Math.round(+n || 0).toLocaleString('es-AR');
@@ -15,7 +16,7 @@ async function leer() {
   const q = async p => { const r = await p; if (r.error) throw r.error; return r.data || []; };
   const [cli, ent, chess, dias, conf] = await Promise.all([
     q(sb.from('plan_verano').select('*').order('orden')), q(sb.from('plan_verano_ent').select('*').order('fecha')),
-    q(sb.from('plan_verano_chess').select('*').order('fecha')), q(sb.from('plan_verano_dias').select('ts').order('ts', { ascending: false }).limit(1)),
+    q(sb.from('plan_verano_chess').select('*').eq('id_articulo', ARTICULO).order('fecha')), q(sb.from('plan_verano_dias').select('ts').order('ts', { ascending: false }).limit(1)),
     q(sb.from('cob_config').select('clave,valor').in('clave', [CLAVE_TOPE, 'FECHA_CORTE']))]);
   const C = {}; conf.forEach(x => C[x.clave] = x.valor);
   const claves = [...new Set(cli.flatMap(c => c.claves || []))];
@@ -114,7 +115,7 @@ function resumen() {
   return el('div', { class: 'tarjeta pv-res ' + cls },
     el('div', { class: 'pv-n' }, [['Entregados', D.entregado], ['Asignados sin entregar', pend], [D.queda < 0 ? 'Pasados del tope' : 'Quedan para asignar', Math.abs(D.queda), 'q']].map(([t, n, k]) => el('div', { class: k || '' }, el('b', {}, nf(n)), el('span', {}, t)))),
     el('div', { class: 'pv-bar' }, el('i', { class: 'e', style: 'width:' + pc(D.entregado) + '%' }), el('i', { class: 'a', style: 'width:' + Math.min(100 - pc(D.entregado), pc(pend)) + '%' })),
-    el('p', { class: 'fuente' }, 'Tope: ' + bl(D.tope) + ' de Dolca doypack 160 g sin cargo. ', el('a', { href: '#', onclick: async e => {
+    el('p', { class: 'fuente' }, 'Tope: ' + bl(D.tope) + ' de Dolca original doypack 160 g sin cargo. ', el('a', { href: '#', onclick: async e => {
       e.preventDefault(); const v = prompt('¿Cuántos bultos hay en total para el plan?', D.tope); if (v == null) return;
       const n = Number(v.replace(',', '.')); if (!(n > 0)) return alert('Poné un número mayor que cero.');
       const r = await sb.from('cob_config').upsert({ clave: CLAVE_TOPE, valor: String(n) }); if (r.error) return alert('No se pudo guardar: ' + r.error.message); refrescar(true);
