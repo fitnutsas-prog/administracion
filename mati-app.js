@@ -36,7 +36,7 @@ async function todo(tabla){
 function cargarScript(src){ return new Promise((ok, mal) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => mal(new Error('No pude cargar ' + src)); document.head.appendChild(s); }); }
 async function conCOB(){
   if (!window.XLSX) await cargarScript('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');
-  if (!window.COB) await cargarScript('cob-datos.js?v=128');
+  if (!window.COB) await cargarScript('cob-datos.js?v=129');
   return window.COB;
 }
 const coord = r => { const lat = parseFloat(r && r.lat), lon = parseFloat(r && r.lon); return isFinite(lat) && isFinite(lon) && lat && lon ? { lat, lon } : null; };
@@ -481,9 +481,11 @@ function viejasHTML(){
 }
 function render(){
   if (!RAIZ || !D) return;
+  if (tab === 'verano' && !esJefa()) tab = 'cobrar';
+  const pv = tab === 'verano' && RAIZ.querySelector('#mtVerano'); // se conserva al redibujar, para no perder lo que se está escribiendo
   const sug = D.incob.filter(x => x.dec !== 'incob'), conf = D.incob.filter(x => x.dec === 'incob');
   const nComp = D.lista.filter(x => x.ev && (x.m.fecha <= hoy() || x.ev.k === 'pago')).length;
-  const tabs = [['cobrar', 'A cobrar', D.lista.filter(pendiente).length], ['viejas', '+' + DIAS_URG + ' días', D.viejas.length], ['comp', 'Compromisos', nComp], ['bol', 'Boletas', boletas().filter(x => !x.m.bolOk).length], ['ruta', 'Ruta', rutaZonas().length + ' días'], ['sug', 'Sugeridos', sug.length], ['inc', 'Incobrables', conf.length], ['an', 'Análisis', ''], ['temas', 'Temas', D.notas.filter(n => n.estado !== 'cerrado').length]];
+  const tabs = [['cobrar', 'A cobrar', D.lista.filter(pendiente).length], ['viejas', '+' + DIAS_URG + ' días', D.viejas.length], ['comp', 'Compromisos', nComp], ['bol', 'Boletas', boletas().filter(x => !x.m.bolOk).length], ['ruta', 'Ruta', rutaZonas().length + ' días'], ['sug', 'Sugeridos', sug.length], ['inc', 'Incobrables', conf.length], ['an', 'Análisis', ''], ['temas', 'Temas', D.notas.filter(n => n.estado !== 'cerrado').length]].concat(esJefa() ? [['verano', '☀️ Plan Verano', '']] : []);
   const dias = D.fecha ? diasEntre(D.fecha, hoy()) : 0;
   let h = `<div class="mt-top"><span class="fuente">Deuda al <b>${D.fecha ? D.fecha.split('-').reverse().join('/') : '—'}</b>${dias >= 3 ? ' · <b style="color:var(--rojo)">desactualizado</b>' : ''}</span><button class="sec mini" data-reload="1">Actualizar</button></div>
     <div class="mt-tabs">${tabs.map(([k, n, c]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}">${n}${c !== '' ? '<small>' + c + '</small>' : ''}</button>`).join('')}</div>`;
@@ -497,7 +499,8 @@ function render(){
       <span class="mt-seg">${[['pend', 'Pendientes'], ['sin', 'Sin gestión'], ['res', 'Resueltos'], ['todos', 'Todos']].map(([k, t]) => `<button data-filtro="${k}" class="${filtro === k ? 'on' : ''}">${t}</button>`).join('')}</span>
       <select id="mtO"><option value="v" ${orden === 'v' ? 'selected' : ''}>Mayor vencido</option><option value="a" ${orden === 'a' ? 'selected' : ''}>Más antigua</option><option value="f" ${orden === 'f' ? 'selected' : ''}>Fecha de pago</option><option value="n" ${orden === 'n' ? 'selected' : ''}>Nombre</option></select></div>
       ${l.length ? '<div class="mt-tab">' + ROWH(0, 'Gestión de Mati') + l.map((x, i) => filaCobrar(x, i)).join('') + '</div>' : '<div class="tarjeta fuente">No hay clientes para mostrar.</div>'}`;
-  } else if (tab === 'comp') h += compromisosHTML();
+  } else if (tab === 'verano') h += '';
+  else if (tab === 'comp') h += compromisosHTML();
   else if (tab === 'viejas') h += viejasHTML();
   else if (tab === 'bol') h += boletasHTML();
   else if (tab === 'ruta') h += rutaHTML();
@@ -514,6 +517,8 @@ function render(){
       ${D.notas.map(n => `<div class="fila ${n.estado === 'cerrado' ? 'hecha' : ''}"><input type="checkbox" data-nota="${n.id}" ${n.estado === 'cerrado' ? 'checked' : ''}><span class="txt">${esc((n.cliente ? n.cliente + ': ' : '') + n.tema)}</span><span class="fuente">${esc(String(n.fecha || '').split('-').reverse().join('/'))}</span></div>`).join('') || '<p class="fuente">Todavía no hay temas.</p>'}</div>`;
   }
   RAIZ.innerHTML = h;
+  if (pv) RAIZ.append(pv);
+  else if (tab === 'verano') { const n = el('div', { id: 'mtVerano' }); RAIZ.append(n); verVerano(n); }
 }
 function toast(m){ let t = document.getElementById('mtToast'); if (!t) { t = document.createElement('div'); t.id = 'mtToast'; t.className = 'mt-toast'; document.body.appendChild(t); } t.textContent = m; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, 2200); }
 const deCard = n => { const c = n.closest('[data-card]'); return c ? D.lista.find(x => x.k === c.dataset.card) || D.viejas.find(x => x.k === c.dataset.card) : null; };
