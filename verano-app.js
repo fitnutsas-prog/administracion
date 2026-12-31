@@ -32,6 +32,7 @@ function armar(d) {
     c._ent = suma(c._ch, x => x.bultos) + suma(c._ma, x => x.bultos);
     c._cta = d.deuda ? (c.claves || []).filter(k => d.deuda[k] && +d.deuda[k].s > 0).map(k => ({ k, r: d.deuda[k] })) : [];
     c._s = suma(c._cta, x => x.r.s); c._ve = suma(c._cta, x => x.r.ve);
+    c._exige = Math.min(c._s, c._ve); // lo vencido que hay que cobrar antes de mandarle bultos
     c._est = !d.deuda ? 'nose' : c._ve > 0 ? 'vencida' : c._s > 0 ? 'plazo' : 'no';
     // el OK deja de valer si después apareció deuda vencida que no estaba cuando se aprobó
     c._ok = !!c.ok && !(c._est === 'vencida' && !c.ok_deuda);
@@ -128,6 +129,7 @@ function alertas() {
   D.cli.forEach(c => {
     if (c._ent > 0 && !c._ok) a.push(['mal', `${c.nombre}: ya recibió ${bl(c._ent)} y no tiene el OK vigente.`]);
     else if (c._ent > (+c.bultos || 0)) a.push(['mal', `${c.nombre}: recibió ${bl(c._ent)} y tenía ${nf(c.bultos)} asignados.`]);
+    else if (c._est === 'vencida' && c._ok && c._usa > 0) a.push(['mal', `${corto(c)}: tiene ${bl(c._usa)} del plan y todavía debe ${M(c._exige)} vencido. Hay que exigirle el pago.`]);
     else if (c.ok && !c._ok) a.push(['ojo', `${c.nombre}: tenía el OK, pero ahora tiene deuda vencida. Hay que volver a aprobarlo.`]);
   });
   const fuera = D.fuera.map(x => el('div', { class: 'pv-al mal' }, el('span', {}, `⛔ Fuera de la lista: ${x.cliente || 'cliente'} (N° ${x.cod}), ${bl(x.bultos)} al 100% el ${fc(x.fecha)} · ${x.articulo || ''} · ${x.doc}`),
@@ -135,17 +137,26 @@ function alertas() {
       const r = await sb.from('plan_verano_chess').update({ ignorar: true }).match({ fecha: x.fecha, empresa: x.empresa, doc: x.doc, id_articulo: x.id_articulo }); if (r.error) { e.target.disabled = false; return alert('No se pudo guardar: ' + r.error.message); } refrescar(true); } }, 'No es del plan')));
   return a.length || fuera.length ? el('div', { class: 'pv-als' }, fuera, a.map(([k, t]) => el('p', { class: 'pv-al ' + k }, (k === 'mal' ? '⛔ ' : '⚠️ ') + t))) : null;
 }
+// Cliente con deuda vencida: se le exige el pago para mandarle los bultos
+const corto = c => c.nombre.replace(/\s*\(.*\)$/, '');
+const reclamo = c => `Hola! ¿Cómo estás? Tenemos preparada para ${corto(c)} la acción de verano, con bultos de Dolca sin cargo. Para poder enviarlos necesitamos que primero se cancele el saldo vencido de ${M(c._exige)}. ¿Qué día lo podemos coordinar? ¡Gracias! FitNut`;
+function listaReclamo() {
+  const v = new Set(), l = D.cli.filter(c => c._est === 'vencida').sort((a, b) => b._exige - a._exige).filter(c => { const k = c._cta.map(x => x.k).join(); if (v.has(k)) return false; v.add(k); return true; });
+  return 'Plan Verano: para recibir los bultos sin cargo, primero tienen que pagar lo vencido:\n' + l.map(c => `• ${corto(c)}: ${M(c._exige)}`).join('\n');
+}
+const copiar = f => async e => { const b = e.target, t = b.textContent; try { await navigator.clipboard.writeText(f()); b.textContent = '✓ Copiado'; } catch (_) { prompt('Copiá el texto:', f()); } setTimeout(() => { b.textContent = t; }, 1800); };
 const FILTROS = [['todos', 'Todos', () => true], ['deuda', 'Con deuda vencida', c => c._est === 'vencida'], ['sinok', 'Falta el OK', c => !c._ok], ['pactar', 'Falta pactar', c => c._ok && c._falta.length > 0], ['entregar', 'Falta entregar', c => c.bultos > c._ent]];
 function pintar() {
   const f = (FILTROS.find(x => x[0] === filtro) || FILTROS[0])[2], l = D.cli.filter(f);
   caja.replaceChildren(...[resumen(), alertas(), diario(),
     el('div', { class: 'pv-fil' }, FILTROS.map(([k, t, fn]) => el('button', { class: k === filtro ? '' : 'sec', onclick: () => { filtro = k; pintar(); } }, `${t} (${D.cli.filter(fn).length})`))),
+    filtro === 'deuda' && l.length ? el('div', { class: 'pv-ok' }, el('span', {}, 'Tienen que pagar lo vencido para recibir los bultos.'), el('button', { class: 'sec', onclick: copiar(listaReclamo) }, '📋 Copiar la lista para Mati y Javier')) : null,
     el('div', { class: 'pv-l' }, l.length ? l.map(fila) : el('p', { class: 'fuente' }, D.cli.length ? 'Ningún cliente en este grupo.' : 'Todavía no está cargada la lista de clientes.')),
     el('div', { class: 'pv-pie' })].filter(Boolean));
   pintarPie();
 }
 function chipsDe(c) {
-  return [c._est === 'vencida' ? chip('Debe ' + M(c._s), 'mal') : c._est === 'plazo' ? chip('Debe ' + M(c._s) + ', sin vencer', 'ojo') : c._est === 'nose' ? chip('Deuda sin leer', 'ojo') : null,
+  return [c._est === 'vencida' ? chip('Exigir pago: ' + M(c._exige), 'mal') : c._est === 'plazo' ? chip('Debe ' + M(c._s) + ', sin vencer', 'ojo') : c._est === 'nose' ? chip('Deuda sin leer', 'ojo') : null,
     c._ok ? chip('✓ OK Administración', 'ok') : chip(c.ok ? 'Volver a aprobar' : 'Falta el OK'),
     c._ok && c._falta.length ? chip('Falta pactar ' + c._falta.join(', ')) : null].filter(Boolean);
 }
@@ -167,7 +178,7 @@ function detalle(c) {
   const err = el('p', { class: 'error' });
   const darOk = async e => {
     const v = c._est === 'vencida';
-    if (v && !confirm(`${c.nombre} debe ${M(c._s)} y tiene ${M(c._ve)} vencido.\nLa regla del plan es: cliente con deuda, no hay promoción.\n\n¿Aprobar igual?`)) return;
+    if (v && !confirm(`${c.nombre} debe ${M(c._s)} y tiene ${M(c._ve)} vencido.\nPrimero hay que exigirle el pago: los bultos se mandan cuando paga.\n\n¿Aprobar igual, como excepción?`)) return;
     if (c._est === 'nose' && !confirm('No pude leer la deuda de este cliente. ¿Aprobar igual?')) return;
     e.target.disabled = true;
     if (await guardar(c.cod, { ok: true, ok_por: (perfil && perfil.nombre) || '', ok_fecha: iso(new Date()), ok_deuda: v })) refrescar(true); else e.target.disabled = false;
@@ -197,7 +208,7 @@ function detalle(c) {
     e.target.disabled = true;
     try {
       const n = await leer(), yo = n.cli.find(q => q.cod === c.cod), av = [];
-      if (!yo._ok) av.push('no tiene el OK de Administración vigente'); if (yo._ent + b > +yo.bultos) av.push(`quedaría con ${nf(yo._ent + b)} entregados y ${nf(yo.bultos)} asignados`);
+      if (yo._est === 'vencida') av.push(`debe ${M(yo._exige)} vencido y hay que cobrarlo antes`); if (!yo._ok) av.push('no tiene el OK de Administración vigente'); if (yo._ent + b > +yo.bultos) av.push(`quedaría con ${nf(yo._ent + b)} entregados y ${nf(yo.bultos)} asignados`);
       if (n.usado - yo._usa + Math.max(+yo.bultos, yo._ent + b) > n.tope) av.push('se pasa el tope de ' + bl(n.tope));
       if (av.length && !confirm(`⚠️ Ojo con ${c.nombre}: ${av.join('; ')}.\n\n¿Cargar la entrega igual?`)) return;
       const r = await sb.from('plan_verano_ent').insert({ cod: c.cod, fecha: eF.value, bultos: b, nota: eN.value.trim() || null, por: (perfil && perfil.nombre) || '' });
@@ -209,6 +220,7 @@ function detalle(c) {
   const ents = [...c._ch.map(x => ({ x, f: x.fecha, t: `${x.doc} · ${x.articulo || ''}`, o: 'Chess' })), ...c._ma.map(x => ({ x, f: x.fecha, t: x.nota || '', o: 'a mano' }))].sort((a, b) => a.f < b.f ? -1 : 1);
   return el('div', { class: 'pv-d' },
     c._cta.length ? el('p', { class: 'pv-al ' + (c._est === 'vencida' ? 'mal' : 'ojo') }, c._cta.map(({ k, r }) => `${k.startsWith('CJ') ? 'Cuenta conjunta ' + k : k === 'CL-' + c.cod ? 'Cuenta ' + k : 'Otra cuenta del mismo titular ' + k}: debe ${M(r.s)}` + (+r.ve > 0 ? `, vencido ${M(r.ve)}` : ', todo sin vencer')).join(' · ')) : null,
+    c._est === 'vencida' ? el('div', { class: 'pv-ok' }, el('span', {}, `Para mandarle bultos tiene que pagar ${M(c._exige)}.`), el('button', { class: 'sec', onclick: copiar(() => reclamo(c)) }, '📋 Copiar el reclamo')) : null,
     el('div', { class: 'pv-ok' }, c._ok ? [el('span', {}, `✓ Aprobado${c.ok_por ? ' por ' + c.ok_por : ''}${c.ok_fecha ? ' el ' + fc(c.ok_fecha) : ''}${c.ok_deuda ? ' (con deuda)' : ''}`), el('button', { class: 'sec mini', onclick: sacarOk }, 'Sacar el OK')]
       : [el('span', {}, 'Sin el OK de Administración no se pueden asignar bultos.'), el('button', { onclick: darOk }, 'Dar el OK')]),
     el('div', { class: 'pv-g' }, campo('Se arma el', I.desde), campo('Queda hasta', I.hasta), campo('Surtido pactado', I.surtido), campo('Espacio pactado', I.espacio), campo('Bultos sin cargo asignados', I.bultos), campo('Autoejecutables', I.autoejec), campo('Nota', I.nota)),

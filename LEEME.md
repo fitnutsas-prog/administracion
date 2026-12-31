@@ -33,4 +33,4 @@ Se cargan solas (la primera vez que la jefa lo abre) las tareas que traía el sc
 - Tablas y función: `sql/plan-verano.sql`. La lista de clientes se carga aparte en Supabase; no va en el repo.
 - Lo entregado se lee solo de Chess (`plan_verano_chess_actualizar`, 4 veces por día y al abrir la pantalla). Si un cliente fuera de la lista recibe el 100%, avisa y cuenta para el tope hasta que se marque "No es del plan".
 - Cuenta del 1/1 al 31/3/2027. El día a día se ve en el módulo, en la solapa Plan Verano de Reunión con Matías y como indicador en el Inicio (hoy contra el día hábil anterior).
-- Sin el OK de Administración no se asignan bultos. Con deuda vencida (`cob_deuda`) el OK pide confirmación, y si la deuda aparece después del OK hay que volver a aprobar.
+- Sin el OK de Administración no se asignan bultos. Al que tiene deuda vencida (`cob_deuda`) se le exige el pago antes de mandarle bultos: hay un texto para copiar, el OK es una excepción que pide confirmación, y si la deuda aparece después del OK hay que volver a aprobar.
