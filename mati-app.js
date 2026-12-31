@@ -36,7 +36,7 @@ async function todo(tabla){
 function cargarScript(src){ return new Promise((ok, mal) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => mal(new Error('No pude cargar ' + src)); document.head.appendChild(s); }); }
 async function conCOB(){
   if (!window.XLSX) await cargarScript('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');
-  if (!window.COB) await cargarScript('cob-datos.js?v=127');
+  if (!window.COB) await cargarScript('cob-datos.js?v=128');
   return window.COB;
 }
 const coord = r => { const lat = parseFloat(r && r.lat), lon = parseFloat(r && r.lon); return isFinite(lat) && isFinite(lon) && lat && lon ? { lat, lon } : null; };
@@ -467,14 +467,14 @@ function rutaHTML(){
   return h;
 }
 function textoViejas(){
-  const g = (t, l) => l.length ? '\n\n' + t + '\n' + l.map((x, i) => (i + 1) + '. ' + x.n + ' · debe ' + pesosW(x.st) + ' hace ' + x.dd + ' días · vend. ' + (x.vend || '—') + (x.dir ? '\n   ' + x.dir : '')).join('\n') : '';
+  const g = (t, l) => l.length ? '\n\n' + t + '\n' + l.map((x, i) => (i + 1) + '. ' + x.n + ' · debe ' + pesosW(x.st) + ' hace ' + x.dd + ' días · vend. ' + (x.vend || '—') + (x.dijo && x.dijo[0] ? '\n   Vendedor: ' + x.dijo[0].t : '') + (x.dir ? '\n   ' + x.dir : '')).join('\n') : '';
   return 'DEUDAS DE MÁS DE ' + DIAS_URG + ' DÍAS\n' + D.viejas.length + ' clientes · ' + pesosW(D.viejas.reduce((a, x) => a + x.st, 0)) + g('Cobrar con urgencia', D.viejas.filter(x => x.seguir)) + g('Falta decidir: cobrar o dar de baja', D.viejas.filter(x => !x.seguir));
 }
 function viejasHTML(){
   const V = D.viejas, falta = V.filter(x => !x.seguir), cob = V.filter(x => x.seguir), S = l => l.reduce((a, x) => a + x.st, 0);
   const tabla = l => '<div class="mt-tab">' + ROWH(0, 'Decisión') + l.map((x, i) => filaCobrar(x, i, true)).join('') + '</div>';
-  return `<p class="fuente" style="margin-top:0">Todos los clientes que deben hace más de ${DIAS_URG} días. Se arma sola con cada Excel de deuda. "Cobrar urgente" lo pasa a Mati; "Dar de baja" lo pasa a Incobrables.</p>
-    <div class="mt-tot"><div>Clientes<b>${V.length}</b></div><div>Deben en total<b class="v">${pesos(S(V))}</b></div><div>Falta decidir<b>${falta.length}</b></div><div>Para cobrar urgente<b>${cob.length}</b></div></div>
+  return `<p class="fuente" style="margin-top:0">Todos los clientes que deben hace más de ${DIAS_URG} días. Se arma sola con cada Excel de deuda. "Cobrar urgente" lo pasa a Mati; "Dar de baja" lo pasa a Incobrables. Lo que dijo cada vendedor sale de su reunión en Cobranzas.</p>
+    <div class="mt-tot"><div>Clientes<b>${V.length}</b></div><div>Deben en total<b class="v">${pesos(S(V))}</b></div><div>Falta decidir<b>${falta.length}</b></div><div>Para cobrar urgente<b>${cob.length}</b></div><div>Con comentario del vendedor<b>${V.filter(x => x.dijo && x.dijo.length).length}</b></div></div>
     ${V.length ? `<div class="mt-gr" style="margin-bottom:10px"><button class="sec mini" data-copiar="viejas">Copiar lista</button><a href="https://wa.me/?text=${encodeURIComponent(textoViejas())}" target="_blank" rel="noopener"><button class="sec mini" type="button">Mandar por WhatsApp</button></a></div>` : ''}
     <h2>Falta decidir<span class="n">${falta.length} · ${pesosM(S(falta))}</span></h2>${falta.length ? tabla(falta) : '<div class="tarjeta fuente">No queda ninguno por decidir.</div>'}
     ${cob.length ? `<h2>Cobrar con urgencia<span class="n">${cob.length} · ${pesosM(S(cob))}</span></h2>${tabla(cob)}` : ''}`;

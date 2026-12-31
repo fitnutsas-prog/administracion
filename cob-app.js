@@ -122,8 +122,20 @@ tabsEl.addEventListener('click', e=>{
 
 
 const tabClients = () => tab==='INCOB' ? DATA.filter(isIncob) : DATA.filter(r=>r.v===tab && !isIncob(r));
+// deudas de más de 300 días: van al final de la reunión con el vendedor, para que diga qué pasa con cada una
+const URG_DAYS = 300, esUrg = r => r.d > URG_DAYS;
+const urgAbajo = () => tab!=='INCOB' && !q && vFilt==='todos';   // al buscar o filtrar se ven arriba, con el resto
+function urgHTML(){
+  if (!urgAbajo()) return '';
+  const rs = tabClients().filter(esUrg).sort((a,b)=>b.s-a.s); if (!rs.length) return '';
+  const con = rs.filter(r=>(G[r.id]||{}).nota).length;
+  return `<h2 id="urg">Para cerrar la reunión: deben hace más de ${URG_DAYS} días <span class="h2n">${rs.length} · ${fmt(rs.reduce((a,r)=>a+r.s,0))}</span></h2>
+  <p class="vhint" style="margin:-4px 0 10px">Preguntale ${tab==='SUPERVISOR'?'':'a <b>'+vName(tab)+'</b> '}qué pasa con cada uno y si se cobra o se da de baja. Lo que anotes se ve en la Reunión con Matías, solapa "+${URG_DAYS} días". Con comentario: <b>${con} de ${rs.length}</b>.</p>
+  <div class="list"><div class="row head"><div>#</div><div>Cliente</div><div class="num">Vencido</div><div class="num">Total</div><div>Qué dice el vendedor</div></div>${rs.map((r,i)=>rowHTML(r,i,'¿Qué dice el vendedor? ¿Se cobra o se da de baja?')).join('')}</div>`;
+}
 function clients(){
   let rs = tabClients();
+  if (urgAbajo()) rs = rs.filter(r=>!esUrg(r));
   const f = tab!=='INCOB' && FILTROS.find(x=>x.k===vFilt);
   if (f) rs = rs.filter(f.f);
   if (q) { const s=q.toLowerCase(); rs = rs.filter(r=>r.n.toLowerCase().includes(s) || String(r.c).includes(s)); }
@@ -154,7 +166,7 @@ function lastResp(id){
   if (!x) return '';
   return `<div class="lr"><b>Respuesta ${fshort(x.ts.slice(0,10))}:</b> ${esc(x.resumen||'')}${x.gestionada?'':' <span class="pend">pendiente</span>'}</div>`;
 }
-function rowHTML(r,i){
+function rowHTML(r,i,ayuda){
   const g = G[r.id]||{};
   const incBtn = ADMIN ? incobBtn(r) : '';
   return `<div class="row" data-id="${r.id}" data-e="${g.estado||''}">
@@ -166,7 +178,7 @@ function rowHTML(r,i){
     <div class="gest">
       <select id="e-${r.id}" aria-label="Comentario ${esc(r.n)}" ${canWrite?'':'disabled'}>${EST.map(([k,l])=>`<option value="${k}" ${k===(g.estado||'')?'selected':''}>${l}</option>`).join('')}</select>
       <input type="date" id="f-${r.id}" aria-label="Fecha de compromiso" value="${g.fecha||''}" class="${isLate(g)?'late':''}" ${canWrite?'':'disabled'}>
-      <input type="text" class="nota" id="n-${r.id}" placeholder="Nota (opcional)" value="${esc(g.nota||'')}" ${canWrite?'':'disabled'}>
+      <input type="text" class="nota" id="n-${r.id}" placeholder="${typeof ayuda==='string'?ayuda:'Nota (opcional)'}" value="${esc(g.nota||'')}" ${canWrite?'':'disabled'}>
     </div></div>`;
 }
 
@@ -202,6 +214,7 @@ function listHTML(){
       <input type="search" id="q" placeholder="Buscar cliente o código…" value="${esc(q)}">
       <span class="seg" role="group" aria-label="Ordenar"><button data-sort="total" aria-pressed="${sortBy==='total'}">Ordenar por total</button><button data-sort="venc" aria-pressed="${sortBy==='venc'}">por vencido</button></span>
     </div>
+    ${urgAbajo()&&tabClients().some(esUrg)?`<p class="vhint" style="margin:-4px 0 10px">Los ${tabClients().filter(esUrg).length} que deben hace más de ${URG_DAYS} días están al final de la hoja.</p>`:''}
     ${vFilt==='viejas'&&tab!=='INCOB'?'<p class="vhint" style="margin:-4px 0 10px">Deudas de más de '+VIEJA_DAYS+' días que el vendedor se comprometió a gestionar, de la más vieja a la más nueva.</p>':''}
     ${vFilt==='nuevas'&&tab!=='INCOB'?'<p class="vhint" style="margin:-4px 0 10px">Clientes que aparecieron con deuda en los últimos '+NUEVA_DAYS+' días.</p>':''}
     ${vFilt==='subio'&&tab!=='INCOB'?'<p class="vhint" style="margin:-4px 0 10px">Clientes que deben más que en el corte anterior, ordenados por cuánto subió.</p>':''}
@@ -261,7 +274,7 @@ function render(){
   if (tab==='REPA') { view.innerHTML = repaHTML(); restoreFocus(ae); return; }
   h = summaryHTML() + (ADMIN ? anHTML() + volcarHTML() : '');
   if (tab==='SUPERVISOR') h += supGroupsHTML() + `<h2>Clientes sin vendedor asignado</h2>`;
-  h += listHTML() + compGroupsHTML(tabClients(), false) + msgHTML();
+  h += listHTML() + compGroupsHTML(tabClients(), false) + msgHTML() + urgHTML();
   view.innerHTML = h;
   restoreFocus(ae);
 }
